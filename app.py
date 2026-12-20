@@ -11,14 +11,20 @@ st.markdown("""
 .stApp, [data-testid="stHeader"] { background-color: #000000 !important; color: #FFFFFF !important; }
 [data-testid="stSidebar"], [data-testid="stToolbar"], #MainMenu { display: none !important; }
 h1, h2, h3, h4, h5, h6, p, label, span, div { color: #FFFFFF !important; }
+.center-brand { text-align: center; font-size: 1.25rem; font-weight: 700; padding-top: 8px; letter-spacing: 0.3px; }
 .stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"], [data-baseweb="popover"] div {
-    background-color: #111111 !important; color: #FFFFFF !important; border-color: #333333 !important;
+    background-color: #16171A !important; color: #FFFFFF !important; border: 1px solid #2E3035 !important; border-radius: 16px !important;
 }
-.st-key-menu_toggle { position: fixed !important; top: 10px !important; right: 12px !important; z-index: 999999 !important; width: 48px !important; }
-.st-key-menu_toggle button { background-color: #1A1A1A !important; border: 1px solid #444 !important; border-radius: 12px !important; padding: 4px 10px !important; font-size: 1.2rem !important; }
-[data-testid="stChatInput"] { background-color: #141414 !important; border: 1px solid #333 !important; border-radius: 28px !important; }
-.stButton > button { background-color: #1A1A1A !important; border: 1px solid #444 !important; border-radius: 20px !important; }
-.global-msg { background-color: #111111; border: 1px solid #2A2A2A; border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; font-size: 0.92rem; }
+.st-key-menu_toggle { position: fixed !important; top: 10px !important; left: 12px !important; z-index: 999999 !important; width: 46px !important; }
+.st-key-menu_toggle button { background-color: transparent !important; border: none !important; font-size: 1.25rem !important; padding: 4px 8px !important; line-height: 1 !important; }
+.st-key-plus_btn { position: fixed !important; bottom: 16px !important; left: 12px !important; z-index: 999998 !important; width: 44px !important; }
+.st-key-plus_btn button { background-color: #16171A !important; border: 1px solid #2E3035 !important; border-radius: 50% !important; height: 44px !important; width: 44px !important; padding: 0 !important; }
+[data-testid="stChatMessage"] { background-color: transparent !important; padding: 6px 0 !important; }
+[data-testid="stChatInput"] { background-color: #16171A !important; border: 1px solid #2E3035 !important; border-radius: 32px !important; }
+.st-key-study_chat_in [data-testid="stChatInput"] { margin-left: 52px !important; }
+.stButton > button { background-color: #16171A !important; border: 1px solid #2E3035 !important; border-radius: 22px !important; color: #FFFFFF !important; }
+.study-card { background-color: #16171A; border: 1px solid #2E3035; border-radius: 16px; padding: 12px 16px; margin-bottom: 10px; }
+.tag-pill { display: inline-block; background-color: #25272C; border: 1px solid #3C4043; border-radius: 12px; padding: 2px 10px; font-size: 0.75rem; font-weight: 600; margin-bottom: 6px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -29,9 +35,9 @@ def db():
         conn.execute("DROP TABLE chat_history")
     conn.execute("CREATE TABLE IF NOT EXISTS chat_history (id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT, topic TEXT, role TEXT, content TEXT)")
     gcols = [r[1] for r in conn.execute("PRAGMA table_info(global_room)").fetchall()]
-    if gcols and "img_b64" not in gcols:
+    if gcols and "tag" not in gcols:
         conn.execute("DROP TABLE global_room")
-    conn.execute("CREATE TABLE IF NOT EXISTS global_room (id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, country TEXT, message TEXT, img_b64 TEXT, created_at TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS global_room (id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, country TEXT, level TEXT, tag TEXT, message TEXT, img_b64 TEXT, ai_reply TEXT, created_at TEXT)")
     conn.commit()
     return conn
 
@@ -42,7 +48,7 @@ def format_katex(text):
 
 api_key = st.secrets.get("GROQ_API_KEY", os.environ.get("GROQ_API_KEY", ""))
 
-def ask_groq(prompt, sys_p, img_b=None, mime=None):
+def ask_groq(prompt, sys_p, img_b=None, mime="image/jpeg"):
     if not api_key:
         return "⚠️ Missing `GROQ_API_KEY` in Streamlit Secrets."
     try:
@@ -70,7 +76,7 @@ ALT_BOOKS = {
     "High School - A-Level": ["• **Advanced Level Physics** — Nelkon & Parker", "• **Calculations for A-Level Physics** — T.L. Lowe & J.F. Rounce", "• **University Physics** — Young & Freedman"],
     "University Physics": ["• **Classical Mechanics** — Herbert Goldstein", "• **Introduction to Electrodynamics** — David J. Griffiths", "• **Introduction to Quantum Mechanics** — David J. Griffiths", "• **Solid State Physics** — Charles Kittel"]
 }
-for k, v in [("page", "study"), ("menu_open", False), ("plus_open", False), ("level", "High School - O-Level"), ("topic", "Mechanics & Motion"), ("topic_quiz", "")]:
+for k, v in [("page", "study"), ("menu_open", False), ("plus_open", False), ("level", "High School - O-Level"), ("topic", "Mechanics & Motion")]:
     if k not in st.session_state:
         st.session_state[k] = v
 
@@ -79,16 +85,15 @@ if st.button("☰", key="menu_toggle"):
 
 if st.session_state.menu_open:
     with st.container(border=True):
-        st.markdown("### 📚 Menu")
         nl = st.selectbox("1️⃣ Study Level:", list(SYLLABI.keys()), index=list(SYLLABI.keys()).index(st.session_state.level))
         if nl != st.session_state.level:
-            st.session_state.level, st.session_state.topic, st.session_state.topic_quiz, st.session_state.page = nl, SYLLABI[nl][0], "", "study"
+            st.session_state.level, st.session_state.topic, st.session_state.page = nl, SYLLABI[nl][0], "study"
             st.rerun()
         nt = st.selectbox("2️⃣ Topic:", SYLLABI[st.session_state.level], index=SYLLABI[st.session_state.level].index(st.session_state.topic))
         if nt != st.session_state.topic:
-            st.session_state.topic, st.session_state.topic_quiz, st.session_state.page = nt, "", "study"
+            st.session_state.topic, st.session_state.page = nt, "study"
             st.rerun()
-        if st.button("3️⃣ 🌍 Open Global Chat Room", use_container_width=True):
+        if st.button("3️⃣ 🌍 Global Chat Room", use_container_width=True):
             st.session_state.page, st.session_state.menu_open = "chat_room", False
             st.rerun()
         with st.expander("4️⃣ 📖 Alternative Books"):
@@ -96,97 +101,118 @@ if st.session_state.menu_open:
                 st.markdown(b)
 
 if st.session_state.page == "chat_room":
-    st.markdown("### 🌍 Physics Room • Global Chat")
-    if st.button("← Back to Study Room"):
+    st.markdown("<div class='center-brand'>🌍 Global Study Room</div>", unsafe_allow_html=True)
+    if st.button("← Back to Physics Room"):
         st.session_state.page = "study"
         st.rerun()
-    st.markdown("---")
+
     c = db()
-    rows = list(reversed(c.execute("SELECT sender, country, message, img_b64, created_at FROM global_room ORDER BY id DESC LIMIT 30").fetchall()))
+    rows = list(reversed(c.execute("SELECT id, sender, country, level, tag, message, img_b64, ai_reply, created_at FROM global_room ORDER BY id DESC LIMIT 30").fetchall()))
     c.close()
-    for sn, sc, stxt, simg, stm in rows:
-        st.markdown(f"<div class='global-msg'><b>{sn}</b> ({sc}) <span style='opacity:0.6;font-size:0.75rem;'>• {stm}</span><br>{stxt}</div>", unsafe_allow_html=True)
+
+    for mid, sn, sc, slvl, stag, stxt, simg, sair, stm in rows:
+        st.markdown(f"<div class='study-card'><span class='tag-pill'>{stag}</span><br><b>{sn}</b> ({sc}) • <span style='opacity:0.75;font-size:0.8rem;'>{slvl} • {stm}</span><br><br>{stxt}</div>", unsafe_allow_html=True)
         if simg:
             st.image(base64.b64decode(simg), width=260)
-    st.markdown("---")
-    c1, c2 = st.columns(2)
-    gn = c1.text_input("Your Name:", value="Student", key="g_name")
+        if sair:
+            st.info(f"⚛️ **AI Verification:**\n\n{sair}")
+        else:
+            if st.button("⚛️ Verify / Solve with AI", key=f"verify_{mid}"):
+                with st.spinner("Verifying..."):
+                    img_raw = base64.b64decode(simg) if simg else None
+                    v_ans = ask_groq(stxt, f"You are an expert Physics tutor for {slvl}. Verify or solve this student's global study post concisely using KaTeX ($...$ and $$...$$).", img_raw)
+                    c = db()
+                    c.execute("UPDATE global_room SET ai_reply=? WHERE id=?", (v_ans, mid))
+                    c.commit()
+                    c.close()
+                    st.rerun()
+
+    c1, c2, c3 = st.columns([1, 1, 1])
+    gn = c1.text_input("Name:", value="Student", key="g_name")
     gc = c2.text_input("Country:", value="Uganda", key="g_country")
+    gtag = c3.selectbox("Tag:", ["❓ Need Help", "💡 Study Tip", "📝 Past Paper"], key="g_tag")
     gpic = st.file_uploader("Attach Picture (optional):", type=["png", "jpg", "jpeg"], key="g_pic")
-    gmsg = st.chat_input("Message the global physics room...")
+    gmsg = st.chat_input("Post to Global Study Room...", key="global_chat_in")
     if gmsg:
         istr = base64.b64encode(gpic.getvalue()).decode() if gpic else ""
         c = db()
-        c.execute("INSERT INTO global_room (sender, country, message, img_b64, created_at) VALUES (?,?,?,?,?)", (gn.strip() or "Student", gc.strip() or "Earth", format_katex(gmsg.strip()), istr, datetime.now(timezone.utc).strftime("%H:%M UTC")))
+        c.execute("INSERT INTO global_room (sender, country, level, tag, message, img_b64, ai_reply, created_at) VALUES (?,?,?,?,?,?,?,?)", (gn.strip() or "Student", gc.strip() or "Earth", st.session_state.level, gtag, format_katex(gmsg.strip()), istr, "", datetime.now(timezone.utc).strftime("%H:%M UTC")))
         c.commit()
         c.close()
         st.rerun()
 else:
     level, topic = st.session_state.level, st.session_state.topic
-    st.markdown("### ⚛️ Physics Room")
-    st.caption(f"{level} • **{topic}**")
-    st.markdown("---")
+    st.markdown("<div class='center-brand'>⚛️ Physics Room</div>", unsafe_allow_html=True)
+
     c = db()
     hist = c.execute("SELECT role, content FROM chat_history WHERE level=? AND topic=? ORDER BY id ASC", (level, topic)).fetchall()
     c.close()
+
     for r, msg_c in hist:
-        with st.chat_message(r):
+        with st.chat_message(r, avatar="🧑‍🎓" if r == "user" else "⚛️"):
             st.markdown(msg_c, unsafe_allow_html=True)
-    if st.button("➕ Mic / Photo / Camera", key="plus_btn"):
-        st.session_state.plus_open = not st.session_state.plus_open
-    att, vclip, cam = None, None, None
+
+    attached_file, voice_clip, camera_photo = None, None, None
     if st.session_state.plus_open:
         with st.container(border=True):
-            t1, t2, t3 = st.tabs(["🎤 Mic", "🖼️ Picture / PDF", "📷 Camera"])
-            with t1:
-                vclip = st.audio_input("Record question")
-            with t2:
-                att = st.file_uploader("Picture or PDF:", type=["png", "jpg", "jpeg", "pdf"])
-            with t3:
-                cam = st.camera_input("Snap problem")
+            t_file, t_cam, t_mic = st.tabs(["📁 Picture / PDF", "📷 Camera", "🎤 Voice"])
+            with t_file:
+                attached_file = st.file_uploader("Select Picture (PNG, JPG, JPEG) or PDF:", type=["png", "jpg", "jpeg", "pdf"], key="study_up")
+            with t_cam:
+                camera_photo = st.camera_input("Take Photo", key="study_cam")
+            with t_mic:
+                voice_clip = st.audio_input("Record Audio", key="study_mic")
+
     vtxt = ""
-    if vclip and api_key:
+    if voice_clip and api_key:
         try:
-            vtxt = Groq(api_key=api_key).audio.transcriptions.create(file=("voice.wav", vclip.getvalue()), model="whisper-large-v3-turbo").text
+            vtxt = Groq(api_key=api_key).audio.transcriptions.create(file=("voice.wav", voice_clip.getvalue()), model="whisper-large-v3-turbo").text
         except Exception:
             pass
     if vtxt:
         st.info(f"🎤 {vtxt}")
-    has_img = (cam is not None) or (att is not None and att.type.startswith("image/"))
-    s_img = st.button("Solve Uploaded Photo") if has_img else False
-    tprompt = st.chat_input("Ask anything...")
-    fprompt = tprompt or (vtxt if (vtxt and st.button("Send Voice")) else ("Solve the physics problem shown in this image step-by-step." if s_img else None))
+
+    has_media = (camera_photo is not None) or (attached_file is not None) or bool(vtxt)
+    if has_media:
+        st.caption("📎 Work attached — type instructions or tap **↑** in the search bar to submit.")
+
+    if st.button("➕", key="plus_btn"):
+        st.session_state.plus_open = not st.session_state.plus_open
+        st.rerun()
+
+    tprompt = st.chat_input("Add instructions or press ↑ to submit..." if has_media else "Ask anything", key="study_chat_in")
+
+    fprompt = None
+    if tprompt is not None:
+        if tprompt.strip():
+            fprompt = tprompt.strip()
+        elif vtxt:
+            fprompt = vtxt
+        elif camera_photo is not None or (attached_file is not None and attached_file.type.startswith("image/")):
+            fprompt = "Solve the physics problem shown in this uploaded image step-by-step."
+        elif attached_file is not None and attached_file.type == "application/pdf":
+            fprompt = "Summarize and solve the key physics problems in this uploaded PDF."
+
     if fprompt:
         c = db()
         c.execute("INSERT INTO chat_history (level, topic, role, content) VALUES (?,?,?,?)", (level, topic, "user", fprompt))
         c.commit()
         c.close()
-        with st.chat_message("user"):
+        with st.chat_message("user", avatar="🧑‍🎓"):
             st.markdown(fprompt)
-        sys_p = f"You are a friendly Physics tutor for {level}, specializing in {topic}. Reply warmly to greetings like 'hey'. KATEX RULE: Use $v = u + at$ inline and $$s = ut + \\frac{{1}}{{2}}at^2$$ for blocks. Never use \\[ \\] or \\( \\). DIAGRAM RULE: When a circuit, projectile, wave, ray diagram, pendulum, or force diagram helps, include a clean labeled dark-background inline <svg width='320' height='180' style='background:#111;border-radius:10px;border:1px solid #333'> diagram with white/cyan strokes."
-        with st.chat_message("assistant"):
+        sys_p = f"You are an expert Physics tutor for {level}, specializing in {topic}. Answer every question directly and clearly without unnecessary greetings. KATEX RULE: Use $v = u + at$ inline and $$s = ut + \\frac{{1}}{{2}}at^2$$ for blocks. Never use \\[ \\] or \\( \\). DIAGRAM RULE: When a circuit, projectile, wave, ray diagram, pendulum, or force diagram helps, include a clean labeled dark-background inline <svg width='320' height='180' style='background:#16171A;border-radius:12px;border:1px solid #2E3035'> diagram with white/cyan strokes."
+        with st.chat_message("assistant", avatar="⚛️"):
             with st.spinner("Thinking..."):
-                img = cam or (att if (att and att.type.startswith("image/")) else None)
+                img = camera_photo or (attached_file if (attached_file and attached_file.type.startswith("image/")) else None)
                 if img:
                     ans = ask_groq(fprompt, sys_p, img.getvalue(), img.type)
                 else:
-                    notes_txt = "".join([p.extract_text() or "" for p in PdfReader(att).pages[:10]])[:6000] if (att and att.type == "application/pdf") else ""
-                    ctx = fprompt + (f"\n\nNotes:\n{notes_txt}" if notes_txt else "")
-                    ans = ask_groq(ctx, sys_p)
+                    notes_txt = "".join([p.extract_text() or "" for p in PdfReader(attached_file).pages[:10]])[:6000] if (attached_file and attached_file.type == "application/pdf") else ""
+                    ans = ask_groq(fprompt + (f"\n\nNotes:\n{notes_txt}" if notes_txt else ""), sys_p)
                 st.markdown(ans, unsafe_allow_html=True)
                 c = db()
                 c.execute("INSERT INTO chat_history (level, topic, role, content) VALUES (?,?,?,?)", (level, topic, "assistant", ans))
                 c.commit()
                 c.close()
+                st.session_state.plus_open = False
                 st.rerun()
-    st.markdown("---")
-    with st.expander(f"🏁 End-of-Topic Quiz: {topic}", expanded=False):
-        if st.button(f"Start Quiz on {topic}"):
-            with st.spinner("Generating quiz..."):
-                st.session_state.topic_quiz = ask_groq(f"Create 5 end-of-topic questions covering {topic} ({level}). Do NOT show answers yet.", f"You are a {level} Physics examiner. Format math with $...$ and $$...$$.")
-        if st.session_state.topic_quiz:
-            st.markdown(st.session_state.topic_quiz)
-            ans_q = st.text_area("Write your answers below:", height=130)
-            if st.button("Grade My Quiz") and ans_q.strip():
-                with st.spinner("Grading..."):
-                    st.markdown(ask_groq(f"Questions:\n{st.session_state.topic_quiz}\n\nAnswers:\n{ans_q}\n\nGrade each out of 5 and show solutions using $...$ and $$...$$.", f"You are a supportive {level} Physics examiner."))
