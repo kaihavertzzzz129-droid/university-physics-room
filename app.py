@@ -1,9 +1,9 @@
-import os
+    import os
 import sqlite3
 from datetime import datetime
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
-from google import genai
+from groq import Groq
 from pypdf import PdfReader
 import sympy as sp
 
@@ -32,12 +32,12 @@ st.markdown("""
 
 st_autorefresh(interval=4000, key="chat_sync")
 
-# --- SECURE API KEY HANDLING (Cloud Secrets -> Env Var -> Sidebar Input) ---
+# --- SECURE API KEY HANDLING ---
 def get_api_key():
-    if "GEMINI_API_KEY" in st.secrets:
-        return st.secrets["GEMINI_API_KEY"]
-    if os.environ.get("GEMINI_API_KEY"):
-        return os.environ.get("GEMINI_API_KEY")
+    if "GROQ_API_KEY" in st.secrets:
+        return st.secrets["GROQ_API_KEY"]
+    if os.environ.get("GROQ_API_KEY"):
+        return os.environ.get("GROQ_API_KEY")
     return st.session_state.get("user_api_key", "")
 
 # --- DATABASE SETUP ---
@@ -101,10 +101,10 @@ with st.sidebar:
     if not api_key:
         st.warning("Admin API key not set in Secrets.")
         st.text_input(
-            "Enter Gemini API Key",
+            "Enter Groq API Key",
             type="password",
             key="user_api_key",
-            help="Get a free key from Google AI Studio"
+            help="Get a free key from https://groq.com"
         )
         api_key = get_api_key()
 
@@ -203,12 +203,12 @@ if prompt := st.chat_input(f"Message {channel} (mention @PhysicsAI for AI help).
                 channel,
                 "PhysicsAI",
                 "assistant",
-                "⚠️ Please configure `GEMINI_API_KEY` in Streamlit Secrets or paste your key in the sidebar."
+                "⚠️ Please configure `GROQ_API_KEY` in Streamlit Secrets or paste your key in the sidebar."
             )
         else:
             with st.spinner("PhysicsAI is deriving..."):
                 try:
-                    client = genai.Client(api_key=api_key)
+                    client = Groq(api_key=api_key)
                     recent_chat = "\n".join([f"{m[0]}: {m[2]}" for m in history[-8:]])
                     system_prompt = f"""
                     You are PhysicsAI, a Socratic university physics teaching assistant in {channel}.
@@ -222,11 +222,15 @@ if prompt := st.chat_input(f"Message {channel} (mention @PhysicsAI for AI help).
                     Recent Chat History:
                     {recent_chat}
                     """
-                    response = client.models.generate_content(
-                        model="gemini-2.5-flash",
-                        contents=f"{system_prompt}\n\n{student_name}: {prompt}"
+                    completion = client.chat.completions.create(
+                        model="llama-3.3-70b-versatile",
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": f"{student_name}: {prompt}"}
+                        ],
+                        temperature=0.4
                     )
-                    save_message(channel, "PhysicsAI", "assistant", response.text)
+                    save_message(channel, "PhysicsAI", "assistant", completion.choices[0].message.content)
                 except Exception as e:
                     save_message(channel, "PhysicsAI", "assistant", f"⚠️ AI Error: {str(e)}")
     st.rerun()
