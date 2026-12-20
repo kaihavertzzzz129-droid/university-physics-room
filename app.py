@@ -264,6 +264,7 @@ with top_left:
         label_visibility="collapsed"
     )
 with top_right:
-    if mode == "💬 Study Chat":
+if mode == "💬 Study Chat":
     st.subheader("Ask a Physics Question")
+   
 
