@@ -12,6 +12,8 @@ st.markdown("""
 [data-testid="stSidebar"], [data-testid="stToolbar"], #MainMenu { display: none !important; }
 h1, h2, h3, h4, h5, h6, p, label, span, div { color: #FFFFFF !important; }
 .center-brand { text-align: center; font-size: 1.25rem; font-weight: 700; padding-top: 8px; letter-spacing: 0.3px; }
+.hero-greeting { text-align: center; font-size: 1.65rem; font-weight: 500; line-height: 1.4; margin-top: 16vh; margin-bottom: 12vh; }
+.hero-sub { font-size: 0.95rem; color: #9AA0A6 !important; font-weight: 400; display: block; margin-top: 6px; }
 .stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"], [data-baseweb="popover"] div {
     background-color: #16171A !important; color: #FFFFFF !important; border: 1px solid #2E3035 !important; border-radius: 16px !important;
 }
@@ -23,11 +25,12 @@ h1, h2, h3, h4, h5, h6, p, label, span, div { color: #FFFFFF !important; }
 [data-testid="stChatInput"] { background-color: #16171A !important; border: 1px solid #2E3035 !important; border-radius: 32px !important; }
 .st-key-study_chat_in [data-testid="stChatInput"] { margin-left: 52px !important; }
 .stButton > button { background-color: #16171A !important; border: 1px solid #2E3035 !important; border-radius: 22px !important; color: #FFFFFF !important; }
-.wa-bubble { background-color: #16171A; border: 1px solid #2E3035; border-radius: 18px; padding: 12px 16px; margin-bottom: 6px; }
-.wa-header { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.inbox-card { display: flex; align-items: center; gap: 10px; background-color: #121316; border: 1px solid #26282C; border-radius: 14px; padding: 8px 12px; margin-bottom: 8px; }
+.online-dot { height: 9px; width: 9px; background-color: #22C55E; border-radius: 50%; display: inline-block; margin-left: 5px; }
 .wa-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; border: 1px solid #3C4043; }
-.wa-sticker { font-size: 2.3rem; padding: 6px 0; display: block; }
-.tag-pill { display: inline-block; background-color: #25272C; border: 1px solid #3C4043; border-radius: 12px; padding: 2px 9px; font-size: 0.72rem; font-weight: 600; margin-left: 6px; }
+.msg-left { background-color: #1E2025; border: 1px solid #2E3035; border-radius: 18px 18px 18px 4px; padding: 10px 14px; margin-bottom: 4px; max-width: 85%; }
+.msg-right { background: linear-gradient(135deg, #2563EB, #4F46E5); border-radius: 18px 18px 4px 18px; padding: 10px 14px; margin-bottom: 4px; margin-left: auto; max-width: 85%; }
+.wa-sticker { font-size: 2.3rem; display: block; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -79,7 +82,7 @@ ALT_BOOKS = {
     "High School - A-Level": ["• **Advanced Level Physics** — Nelkon & Parker", "• **Calculations for A-Level Physics** — T.L. Lowe & J.F. Rounce", "• **University Physics** — Young & Freedman"],
     "University Physics": ["• **Classical Mechanics** — Herbert Goldstein", "• **Introduction to Electrodynamics** — David J. Griffiths", "• **Introduction to Quantum Mechanics** — David J. Griffiths", "• **Solid State Physics** — Charles Kittel"]
 }
-for k, v in [("page", "study"), ("menu_open", False), ("plus_open", False), ("level", "High School - O-Level"), ("topic", "Mechanics & Motion"), ("user_name", "Student"), ("user_country", "Uganda"), ("avatar_b64", "")]:
+for k, v in [("page", "study"), ("menu_open", False), ("plus_open", False), ("level", "High School - O-Level"), ("topic", "Mechanics & Motion"), ("user_name", "Student"), ("user_country", "Uganda"), ("avatar_b64", ""), ("active_peer", "All")]:
     if k not in st.session_state:
         st.session_state[k] = v
 
@@ -104,78 +107,104 @@ if st.session_state.menu_open:
                 st.markdown(b)
 
 if st.session_state.page == "chat_room":
-    st.markdown("<div class='center-brand'>🌍 Global Study Room</div>", unsafe_allow_html=True)
-    nav1, nav2 = st.columns([1, 1])
-    if nav1.button("← Back to Physics Room", use_container_width=True):
+    st.markdown("<div class='center-brand'>🌍 Physics Room • Global Chat</div>", unsafe_allow_html=True)
+    n1, n2 = st.columns([1, 1])
+    if n1.button("← Back to Physics Room", use_container_width=True):
         st.session_state.page = "study"
         st.rerun()
-    if nav2.button("🔄 Refresh Chat", use_container_width=True):
+    if n2.button("🔄 Refresh", use_container_width=True):
         st.rerun()
 
-    with st.expander("👤 Set Your Name, Country & Profile Pic", expanded=False):
+    with st.expander("👤 Your Name, Country & Profile Pic", expanded=False):
         p1, p2 = st.columns(2)
         st.session_state.user_name = p1.text_input("Display Name:", value=st.session_state.user_name, key="wa_name")
         st.session_state.user_country = p2.text_input("Country:", value=st.session_state.user_country, key="wa_country")
-        av_file = st.file_uploader("Upload Profile Picture:", type=["png", "jpg", "jpeg"], key="wa_av")
+        av_file = st.file_uploader("Profile Picture:", type=["png", "jpg", "jpeg"], key="wa_av")
         if av_file is not None:
             st.session_state.avatar_b64 = base64.b64encode(av_file.getvalue()).decode()
-            st.image(av_file, width=60)
 
     c = db()
-    rows = list(reversed(c.execute("SELECT id, sender, country, level, tag, message, img_b64, avatar_b64, is_sticker, reactions, ai_reply, created_at FROM global_room ORDER BY id DESC LIMIT 30").fetchall()))
+    rows = list(reversed(c.execute("SELECT id, sender, country, level, tag, message, img_b64, avatar_b64, is_sticker, reactions, ai_reply, created_at FROM global_room ORDER BY id DESC LIMIT 40").fetchall()))
     c.close()
 
-    for mid, sn, sc, slvl, stag, stxt, simg, sav, sstk, sreact, sair, stm in rows:
-        av_html = f"<img src='data:image/jpeg;base64,{sav}' class='wa-avatar'/>" if sav else "<span style='font-size:1.5rem;'>🧑‍🎓</span>"
-        body_html = f"<span class='wa-sticker'>{stxt}</span>" if sstk else f"<div>{stxt}</div>"
-        st.markdown(f"<div class='wa-bubble'><div class='wa-header'>{av_html}<div><b>{sn}</b> ({sc}) <span class='tag-pill'>{stag}</span><br><span style='opacity:0.65;font-size:0.75rem;'>{slvl} • {stm}</span></div></div>{body_html}</div>", unsafe_allow_html=True)
-        if simg:
-            st.image(base64.b64decode(simg), width=260)
+    col_inbox, col_chat = st.columns([1.15, 1.85], gap="medium")
 
-        r1, r2, r3, r4, r5 = st.columns([1, 1, 1, 1, 3])
-        for col_btn, emo in [(r1, "👍"), (r2, "❤️"), (r3, "🔥"), (r4, "⚛️")]:
-            cnt = sreact.count(emo) if sreact else 0
-            if col_btn.button(f"{emo}{cnt if cnt else ''}", key=f"re_{emo}_{mid}"):
+    with col_inbox:
+        with st.container(border=True):
+            st.markdown("##### INBOX")
+            search_q = st.text_input("Search", placeholder="🔍 Search peers...", label_visibility="collapsed", key="inbox_search")
+            if st.button("🌐 All Room Messages", use_container_width=True, key="peer_all"):
+                st.session_state.active_peer = "All"
+            seen_peers = {}
+            for r in rows:
+                seen_peers[r[1]] = (r[2], r[5], r[7])
+            for idx, (peer_name, (p_country, last_msg, p_av)) in enumerate(seen_peers.items()):
+                if search_q.strip().lower() in peer_name.lower() or search_q.strip().lower() in p_country.lower():
+                    av_img = f"<img src='data:image/jpeg;base64,{p_av}' class='wa-avatar'/>" if p_av else "<span style='font-size:1.4rem;'>🧑‍🎓</span>"
+                    preview = (last_msg[:22] + "...") if len(last_msg) > 22 else last_msg
+                    st.markdown(f"<div class='inbox-card'>{av_img}<div><b>{peer_name}</b><span class='online-dot'></span><br><span style='opacity:0.65;font-size:0.75rem;'>{p_country} • {preview}</span></div></div>", unsafe_allow_html=True)
+                    if st.button(f"Open {peer_name}", key=f"sel_{idx}", use_container_width=True):
+                        st.session_state.active_peer = peer_name
+
+    with col_chat:
+        with st.container(border=True):
+            header_label = "Global Study Room" if st.session_state.active_peer == "All" else st.session_state.active_peer
+            st.markdown(f"**{header_label}** <span class='online-dot'></span>", unsafe_allow_html=True)
+            st.markdown("---")
+            me = st.session_state.user_name.strip() or "Student"
+            filtered = [r for r in rows if st.session_state.active_peer == "All" or r[1] == st.session_state.active_peer]
+            for mid, sn, sc, slvl, stag, stxt, simg, sav, sstk, sreact, sair, stm in filtered:
+                is_me = (sn == me)
+                bubble_cls = "msg-right" if is_me else "msg-left"
+                body_html = f"<span class='wa-sticker'>{stxt}</span>" if sstk else stxt
+                st.markdown(f"<div class='{bubble_cls}'><span style='font-size:0.72rem;opacity:0.75;'><b>{sn}</b> ({sc}) • {stag} • {stm}</span><br>{body_html}</div>", unsafe_allow_html=True)
+                if simg:
+                    st.image(base64.b64decode(simg), width=230)
+                rx1, rx2, rx3 = st.columns([1, 1, 3])
+                for bcol, emo in [(rx1, "❤️"), (rx2, "👍")]:
+                    cnt = sreact.count(emo) if sreact else 0
+                    if bcol.button(f"{emo}{cnt if cnt else ''}", key=f"re_{emo}_{mid}"):
+                        c = db()
+                        c.execute("UPDATE global_room SET reactions=? WHERE id=?", ((sreact or "") + emo, mid))
+                        c.commit()
+                        c.close()
+                        st.rerun()
+                if not sstk:
+                    if sair:
+                        st.info(f"⚛️ **AI:** {sair}")
+                    elif rx3.button("⚛️ Verify", key=f"verify_{mid}"):
+                        with st.spinner("Verifying..."):
+                            img_raw = base64.b64decode(simg) if simg else None
+                            v_ans = ask_groq(stxt, f"Expert Physics tutor for {slvl}. Verify or solve concisely using KaTeX ($...$ and $$...$$).", img_raw)
+                            c = db()
+                            c.execute("UPDATE global_room SET ai_reply=? WHERE id=?", (v_ans, mid))
+                            c.commit()
+                            c.close()
+                            st.rerun()
+
+            with st.expander("🎭 Stickers & 📷 Attach Picture", expanded=False):
+                gtag = st.selectbox("Tag:", ["❓ Need Help", "💡 Study Tip", "📝 Past Paper"], key="g_tag")
+                s_cols = st.columns(6)
+                for idx, stk in enumerate(["⚛️", "🔥", "💡", "👏", "🚀", "🧠"]):
+                    if s_cols[idx].button(stk, key=f"stk_{idx}"):
+                        c = db()
+                        c.execute("INSERT INTO global_room (sender, country, level, tag, message, img_b64, avatar_b64, is_sticker, reactions, ai_reply, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (me, st.session_state.user_country.strip() or "Earth", st.session_state.level, gtag, stk, "", st.session_state.avatar_b64, 1, "", "", datetime.now(timezone.utc).strftime("%H:%M UTC")))
+                        c.commit()
+                        c.close()
+                        st.rerun()
+                gpic = st.file_uploader("Gallery Picture:", type=["png", "jpg", "jpeg"], key="g_pic")
+                gcam = st.camera_input("Snap Photo:", key="g_cam")
+
+            gmsg = st.chat_input("Type a message...", key="global_chat_in")
+            if gmsg:
+                active_pic = gcam or gpic
+                istr = base64.b64encode(active_pic.getvalue()).decode() if active_pic is not None else ""
                 c = db()
-                c.execute("UPDATE global_room SET reactions=? WHERE id=?", ((sreact or "") + emo, mid))
+                c.execute("INSERT INTO global_room (sender, country, level, tag, message, img_b64, avatar_b64, is_sticker, reactions, ai_reply, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (me, st.session_state.user_country.strip() or "Earth", st.session_state.level, gtag, format_katex(gmsg.strip()), istr, st.session_state.avatar_b64, 0, "", "", datetime.now(timezone.utc).strftime("%H:%M UTC")))
                 c.commit()
                 c.close()
                 st.rerun()
-        if not sstk:
-            if sair:
-                st.info(f"⚛️ **AI Verification:**\n\n{sair}")
-            elif r5.button("⚛️ Verify with AI", key=f"verify_{mid}"):
-                with st.spinner("Verifying..."):
-                    img_raw = base64.b64decode(simg) if simg else None
-                    v_ans = ask_groq(stxt, f"You are an expert Physics tutor for {slvl}. Verify or solve this student's post concisely using KaTeX ($...$ and $$...$$).", img_raw)
-                    c = db()
-                    c.execute("UPDATE global_room SET ai_reply=? WHERE id=?", (v_ans, mid))
-                    c.commit()
-                    c.close()
-                    st.rerun()
 
-    with st.expander("🎭 Stickers & 📷 Attach Picture", expanded=False):
-        gtag = st.selectbox("Message Tag:", ["❓ Need Help", "💡 Study Tip", "📝 Past Paper"], key="g_tag")
-        s_cols = st.columns(6)
-        for idx, stk in enumerate(["⚛️", "🔥", "💡", "👏", "🚀", "🧠"]):
-            if s_cols[idx].button(stk, key=f"stk_{idx}"):
-                c = db()
-                c.execute("INSERT INTO global_room (sender, country, level, tag, message, img_b64, avatar_b64, is_sticker, reactions, ai_reply, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (st.session_state.user_name.strip() or "Student", st.session_state.user_country.strip() or "Earth", st.session_state.level, gtag, stk, "", st.session_state.avatar_b64, 1, "", "", datetime.now(timezone.utc).strftime("%H:%M UTC")))
-                c.commit()
-                c.close()
-                st.rerun()
-        gpic = st.file_uploader("Upload Picture from Gallery:", type=["png", "jpg", "jpeg"], key="g_pic")
-        gcam = st.camera_input("Or Snap Photo:", key="g_cam")
-
-    gmsg = st.chat_input("Type a message...", key="global_chat_in")
-    if gmsg:
-        active_pic = gcam or gpic
-        istr = base64.b64encode(active_pic.getvalue()).decode() if active_pic is not None else ""
-        c = db()
-        c.execute("INSERT INTO global_room (sender, country, level, tag, message, img_b64, avatar_b64, is_sticker, reactions, ai_reply, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (st.session_state.user_name.strip() or "Student", st.session_state.user_country.strip() or "Earth", st.session_state.level, gtag, format_katex(gmsg.strip()), istr, st.session_state.avatar_b64, 0, "", "", datetime.now(timezone.utc).strftime("%H:%M UTC")))
-        c.commit()
-        c.close()
-        st.rerun()
 else:
     level, topic = st.session_state.level, st.session_state.topic
     st.markdown("<div class='center-brand'>⚛️ Physics Room</div>", unsafe_allow_html=True)
@@ -184,9 +213,12 @@ else:
     hist = c.execute("SELECT role, content FROM chat_history WHERE level=? AND topic=? ORDER BY id ASC", (level, topic)).fetchall()
     c.close()
 
-    for r, msg_c in hist:
-        with st.chat_message(r, avatar="🧑‍🎓" if r == "user" else "⚛️"):
-            st.markdown(msg_c, unsafe_allow_html=True)
+    if not hist:
+        st.markdown(f"<div class='hero-greeting'>Hello, Physicist 👋<span class='hero-sub'>Welcome to {level} • {topic}. Ask any question below!</span></div>", unsafe_allow_html=True)
+    else:
+        for r, msg_c in hist:
+            with st.chat_message(r, avatar="🧑‍🎓" if r == "user" else "⚛️"):
+                st.markdown(msg_c, unsafe_allow_html=True)
 
     attached_file, voice_clip, camera_photo = None, None, None
     if st.session_state.plus_open:
@@ -236,7 +268,7 @@ else:
         c.close()
         with st.chat_message("user", avatar="🧑‍🎓"):
             st.markdown(fprompt)
-        sys_p = f"You are an expert Physics tutor for {level}, specializing in {topic}. Answer every question directly and clearly without unnecessary greetings. KATEX RULE: Use $v = u + at$ inline and $$s = ut + \\frac{{1}}{{2}}at^2$$ for blocks. Never use \\[ \\] or \\( \\). DIAGRAM RULE: When a circuit, projectile, wave, ray diagram, pendulum, or force diagram helps, include a clean labeled dark-background inline <svg width='320' height='180' style='background:#16171A;border-radius:12px;border:1px solid #2E3035'> diagram with white/cyan strokes."
+        sys_p = f"You are an expert Physics tutor for {level}, specializing in {topic}. Answer every question directly and clearly. KATEX RULE: Use $v = u + at$ inline and $$s = ut + \\frac{{1}}{{2}}at^2$$ for blocks. Never use \\[ \\] or \\( \\). DIAGRAM RULE: When a circuit, projectile, wave, ray diagram, pendulum, or force diagram helps, include a clean labeled dark-background inline <svg width='320' height='180' style='background:#16171A;border-radius:12px;border:1px solid #2E3035'> diagram with white/cyan strokes."
         with st.chat_message("assistant", avatar="⚛️"):
             with st.spinner("Thinking..."):
                 img = camera_photo or (attached_file if (attached_file and attached_file.type.startswith("image/")) else None)
