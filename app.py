@@ -1,7 +1,4 @@
-import base64
-import os
-import re
-import sqlite3
+import base64, os, re, sqlite3
 from datetime import datetime, timezone
 import streamlit as st
 from groq import Groq
@@ -14,26 +11,28 @@ st.markdown("""
 .stApp, [data-testid="stHeader"] { background-color: #000000 !important; color: #FFFFFF !important; }
 [data-testid="stSidebar"], [data-testid="stToolbar"], #MainMenu { display: none !important; }
 h1, h2, h3, h4, h5, h6, p, label, span, div { color: #FFFFFF !important; }
-.app-title { font-size: 1.3rem !important; font-weight: 700 !important; margin: 0 !important; padding-top: 6px !important; }
 .stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"], [data-baseweb="popover"] div {
     background-color: #111111 !important; color: #FFFFFF !important; border-color: #333333 !important;
 }
 .st-key-menu_toggle { position: fixed !important; top: 10px !important; right: 12px !important; z-index: 999999 !important; width: 48px !important; }
-.st-key-menu_toggle button { background-color: #1A1A1A !important; border: 1px solid #444444 !important; border-radius: 12px !important; padding: 4px 10px !important; font-size: 1.2rem !important; }
-[data-testid="stChatInput"] { background-color: #141414 !important; border: 1px solid #333333 !important; border-radius: 28px !important; }
-.stButton > button { background-color: #1A1A1A !important; border: 1px solid #444444 !important; border-radius: 20px !important; }
+.st-key-menu_toggle button { background-color: #1A1A1A !important; border: 1px solid #444 !important; border-radius: 12px !important; padding: 4px 10px !important; font-size: 1.2rem !important; }
+[data-testid="stChatInput"] { background-color: #141414 !important; border: 1px solid #333 !important; border-radius: 28px !important; }
+.stButton > button { background-color: #1A1A1A !important; border: 1px solid #444 !important; border-radius: 20px !important; }
 .global-msg { background-color: #111111; border: 1px solid #2A2A2A; border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; font-size: 0.92rem; }
 </style>
 """, unsafe_allow_html=True)
 
 def db():
     conn = sqlite3.connect("physics_room.db")
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(chat_history)").fetchall()]
+    if cols and "role" not in cols:
+        conn.execute("DROP TABLE chat_history")
     conn.execute("CREATE TABLE IF NOT EXISTS chat_history (id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT, topic TEXT, role TEXT, content TEXT)")
+    gcols = [r[1] for r in conn.execute("PRAGMA table_info(global_room)").fetchall()]
+    if gcols and "img_b64" not in gcols:
+        conn.execute("DROP TABLE global_room")
     conn.execute("CREATE TABLE IF NOT EXISTS global_room (id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, country TEXT, message TEXT, img_b64 TEXT, created_at TEXT)")
-    try:
-        conn.execute("ALTER TABLE global_room ADD COLUMN img_b64 TEXT DEFAULT ''")
-    except Exception:
-        pass
+    conn.commit()
     return conn
 
 def format_katex(text):
@@ -50,10 +49,7 @@ def ask_groq(prompt, sys_p, img_b=None, mime=None):
         client = Groq(api_key=api_key)
         if img_b:
             b64 = base64.b64encode(img_b).decode()
-            msgs = [
-                {"role": "system", "content": sys_p},
-                {"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}
-            ]
+            msgs = [{"role": "system", "content": sys_p}, {"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}]
             model_id = "meta-llama/llama-4-scout-17b-16e-instruct"
         else:
             msgs = [{"role": "system", "content": sys_p}, {"role": "user", "content": prompt}]
@@ -86,27 +82,21 @@ if st.session_state.menu_open:
         st.markdown("### 📚 Menu")
         nl = st.selectbox("1️⃣ Study Level:", list(SYLLABI.keys()), index=list(SYLLABI.keys()).index(st.session_state.level))
         if nl != st.session_state.level:
-            st.session_state.level = nl
-            st.session_state.topic = SYLLABI[nl][0]
-            st.session_state.topic_quiz = ""
-            st.session_state.page = "study"
+            st.session_state.level, st.session_state.topic, st.session_state.topic_quiz, st.session_state.page = nl, SYLLABI[nl][0], "", "study"
             st.rerun()
         nt = st.selectbox("2️⃣ Topic:", SYLLABI[st.session_state.level], index=SYLLABI[st.session_state.level].index(st.session_state.topic))
         if nt != st.session_state.topic:
-            st.session_state.topic = nt
-            st.session_state.topic_quiz = ""
-            st.session_state.page = "study"
+            st.session_state.topic, st.session_state.topic_quiz, st.session_state.page = nt, "", "study"
             st.rerun()
         if st.button("3️⃣ 🌍 Open Global Chat Room", use_container_width=True):
-            st.session_state.page = "chat_room"
-            st.session_state.menu_open = False
+            st.session_state.page, st.session_state.menu_open = "chat_room", False
             st.rerun()
         with st.expander("4️⃣ 📖 Alternative Books"):
             for b in ALT_BOOKS[st.session_state.level]:
                 st.markdown(b)
 
 if st.session_state.page == "chat_room":
-    st.markdown("<p class='app-title'>🌍 Physics Room • Global Chat</p>", unsafe_allow_html=True)
+    st.markdown("### 🌍 Physics Room • Global Chat")
     if st.button("← Back to Study Room"):
         st.session_state.page = "study"
         st.rerun()
@@ -133,7 +123,7 @@ if st.session_state.page == "chat_room":
         st.rerun()
 else:
     level, topic = st.session_state.level, st.session_state.topic
-    st.markdown("<p class='app-title'>⚛️ Physics Room</p>", unsafe_allow_html=True)
+    st.markdown("### ⚛️ Physics Room")
     st.caption(f"{level} • **{topic}**")
     st.markdown("---")
     c = db()
@@ -180,11 +170,9 @@ else:
                 if img:
                     ans = ask_groq(fprompt, sys_p, img.getvalue(), img.type)
                 else:
-                    notes_txt = ""
-                    if att and att.type == "application/pdf":
-                        extracted = "".join([p.extract_text() or "" for p in PdfReader(att).pages[:10]])[:6000]
-                        notes_txt = f"\n\nNotes:\n{extracted}"
-                    ans = ask_groq(fprompt + notes_txt, sys_p)
+                    notes_txt = "".join([p.extract_text() or "" for p in PdfReader(att).pages[:10]])[:6000] if (att and att.type == "application/pdf") else ""
+                    ctx = fprompt + (f"\n\nNotes:\n{notes_txt}" if notes_txt else "")
+                    ans = ask_groq(ctx, sys_p)
                 st.markdown(ans, unsafe_allow_html=True)
                 c = db()
                 c.execute("INSERT INTO chat_history (level, topic, role, content) VALUES (?,?,?,?)", (level, topic, "assistant", ans))
