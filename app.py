@@ -9,27 +9,19 @@ st.set_page_config(page_title="Physics Study Room", page_icon="⚛️", layout="
 
 st.markdown("""
 <style>
-.stApp { background-color: #000000; color: #FFFFFF; }
-[data-testid="stSidebar"] { display: none; }
+.stApp, [data-testid="stHeader"] { background-color: #000000 !important; color: #FFFFFF !important; }
+[data-testid="stSidebar"], [data-testid="stToolbar"], #MainMenu { display: none !important; }
 h1, h2, h3, h4, h5, h6, p, label, span, div { color: #FFFFFF !important; }
-.stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"] {
-    background-color: #111111 !important; color: #FFFFFF !important; border: 1px solid #333333 !important;
+.stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"], [data-baseweb="popover"] div {
+    background-color: #111111 !important; color: #FFFFFF !important; border-color: #333333 !important;
 }
-[data-testid="stChatInput"] {
-    background-color: #141414 !important; border: 1px solid #333333 !important; border-radius: 28px !important;
-}
-[data-testid="stChatInput"] textarea { color: #FFFFFF !important; }
-.stButton > button, [data-testid="stPopover"] > button {
-    background-color: #1A1A1A !important; color: #FFFFFF !important;
-    border: 1px solid #444444 !important; border-radius: 20px !important;
-}
-.stButton > button:hover, [data-testid="stPopover"] > button:hover {
-    background-color: #333333 !important; border-color: #FFFFFF !important;
-}
-.global-msg {
-    background-color: #111111; border: 1px solid #2A2A2A; border-radius: 12px;
-    padding: 8px 12px; margin-bottom: 8px; font-size: 0.9rem;
-}
+.st-key-menu_toggle { position: fixed !important; top: 10px !important; right: 12px !important; z-index: 999999 !important; width: 48px !important; }
+.st-key-menu_toggle button { background-color: #1A1A1A !important; border: 1px solid #444 !important; border-radius: 12px !important; padding: 4px 10px !important; font-size: 1.2rem !important; }
+.st-key-plus_toggle { position: fixed !important; bottom: 16px !important; left: 12px !important; z-index: 999998 !important; width: 44px !important; }
+.st-key-plus_toggle button { background-color: #1A1A1A !important; border: 1px solid #444 !important; border-radius: 50% !important; height: 44px !important; width: 44px !important; padding: 0 !important; }
+[data-testid="stChatInput"] { background-color: #141414 !important; border: 1px solid #333 !important; border-radius: 28px !important; margin-left: 52px !important; }
+.stButton > button { background-color: #1A1A1A !important; border: 1px solid #444 !important; border-radius: 20px !important; }
+.global-msg { background-color: #111111; border: 1px solid #2A2A2A; border-radius: 12px; padding: 8px 12px; margin-bottom: 8px; font-size: 0.9rem; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -74,11 +66,7 @@ def ask_groq_text(prompt, sys_prompt):
         return "⚠️ Missing `GROQ_API_KEY` in Streamlit Secrets."
     try:
         client = Groq(api_key=api_key)
-        res = client.chat.completions.create(
-            model="openai/gpt-oss-120b",
-            messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
-            temperature=0.3
-        )
+        res = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}], temperature=0.3)
         return format_katex(res.choices[0].message.content)
     except Exception as e:
         return f"⚠️ API Error: {e}"
@@ -89,14 +77,7 @@ def ask_groq_vision(prompt, img_bytes, mime, sys_prompt):
     try:
         client = Groq(api_key=api_key)
         b64 = base64.b64encode(img_bytes).decode("utf-8")
-        res = client.chat.completions.create(
-            model="meta-llama/llama-4-scout-17b-16e-instruct",
-            messages=[
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}
-            ],
-            temperature=0.3
-        )
+        res = client.chat.completions.create(model="meta-llama/llama-4-scout-17b-16e-instruct", messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}], temperature=0.3)
         return format_katex(res.choices[0].message.content)
     except Exception as e:
         return f"⚠️ Vision Error: {e}"
@@ -117,30 +98,39 @@ SYLLABI = {
     "University Physics": ["Classical Mechanics (Lagrangian & Hamiltonian)", "Electromagnetism (Maxwell's Equations)", "Quantum Mechanics (Schrödinger & Operators)", "Statistical Mechanics & Thermodynamics", "Solid State Physics & Superconductivity", "Optics, Relativity & Mathematical Physics"]
 }
 
-head_left, head_right = st.columns([4, 1])
-with head_right:
-    with st.popover("☰", use_container_width=True):
+for k, v in [("menu_open", False), ("plus_open", False), ("level", "High School - O-Level"), ("topic", "Mechanics & Motion"), ("messages", []), ("topic_quiz", "")]:
+    if k not in st.session_state:
+        st.session_state[k] = v
+
+if st.button("☰", key="menu_toggle"):
+    st.session_state.menu_open = not st.session_state.menu_open
+
+if st.session_state.menu_open:
+    with st.container(border=True):
         st.markdown("### 📚 Study Menu")
-        level = st.selectbox("Study Level:", list(SYLLABI.keys()))
-        topic = st.selectbox("Topic:", SYLLABI[level])
-        st.markdown("---")
+        new_level = st.selectbox("Study Level:", list(SYLLABI.keys()), index=list(SYLLABI.keys()).index(st.session_state.level))
+        if new_level != st.session_state.level:
+            st.session_state.level, st.session_state.topic, st.session_state.topic_quiz = new_level, SYLLABI[new_level][0], ""
+            st.rerun()
+        new_topic = st.selectbox("Topic:", SYLLABI[st.session_state.level], index=SYLLABI[st.session_state.level].index(st.session_state.topic))
+        if new_topic != st.session_state.topic:
+            st.session_state.topic, st.session_state.topic_quiz = new_topic, ""
+            st.rerun()
         with st.expander("🌍 Global Study Room (Live)", expanded=False):
             g_name = st.text_input("Name:", value="Student", key="g_name")
             g_country = st.text_input("Country:", value="Uganda", key="g_country")
             g_msg = st.text_input("Message:", placeholder="Discuss physics worldwide...", key="g_msg")
             g_c1, g_c2 = st.columns([1, 1])
             with g_c1:
-                if st.button("Send 🌍"):
-                    if g_msg.strip():
-                        post_global_msg(g_name.strip() or "Student", g_country.strip() or "Earth", topic, format_katex(g_msg.strip()))
-                        st.rerun()
+                if st.button("Send 🌍") and g_msg.strip():
+                    post_global_msg(g_name.strip() or "Student", g_country.strip() or "Earth", st.session_state.topic, format_katex(g_msg.strip()))
+                    st.rerun()
             with g_c2:
                 if st.button("🔄 Refresh"):
                     st.rerun()
             for s_name, s_country, s_topic, s_text, s_time in get_global_msgs():
                 st.markdown(f"<div class='global-msg'><b>{s_name}</b> ({s_country}) • <i>{s_topic}</i> [{s_time}]<br>{s_text}</div>", unsafe_allow_html=True)
-        st.markdown("---")
-        with st.expander("🧮 SymPy Math Helper"):
+        with st.expander("🧮 SymPy Math Helper", expanded=False):
             expr_in = st.text_input("Expression in x:", value="x**2 - 4")
             op = st.selectbox("Action:", ["Differentiate", "Integrate", "Solve (= 0)", "Simplify"])
             if st.button("Compute"):
@@ -152,56 +142,35 @@ with head_right:
                 except Exception as err:
                     st.error(f"Syntax error: {err}")
 
-if "current_topic" not in st.session_state or st.session_state.current_topic != topic:
-    st.session_state.current_topic = topic
-    st.session_state.topic_quiz = ""
-
-with head_left:
-    st.title(f"⚛️ {level}")
-    st.caption(f"Current Topic: **{topic}**")
-
+level, topic = st.session_state.level, st.session_state.topic
+st.title(f"⚛️ {level}")
+st.caption(f"Current Topic: **{topic}**")
 st.markdown("---")
-
-if "messages" not in st.session_state:
-    st.session_state.messages = []
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-c1, c2, c3 = st.columns([1, 1, 1])
-with c1:
-    with st.popover("➕"):
-        attached_file = st.file_uploader("PDF Notes or Photo:", type=["pdf", "png", "jpg", "jpeg"])
-with c2:
-    with st.popover("🎤"):
-        voice_clip = st.audio_input("Record question")
-with c3:
-    with st.popover("📷"):
-        camera_photo = st.camera_input("Snap problem")
+attached_file, voice_clip, camera_photo = None, None, None
+if st.session_state.plus_open:
+    with st.container(border=True):
+        t_mic, t_up, t_cam = st.tabs(["🎤 Microphone", "🖼️ Picture / PDF", "📷 Camera"])
+        with t_mic:
+            voice_clip = st.audio_input("Record your physics question")
+        with t_up:
+            attached_file = st.file_uploader("Upload picture or PDF notes:", type=["png", "jpg", "jpeg", "pdf"])
+        with t_cam:
+            camera_photo = st.camera_input("Take a photo of a problem")
 
-voice_text = ""
-if voice_clip is not None:
-    with st.spinner("Transcribing..."):
-        voice_text = transcribe_audio(voice_clip.getvalue())
-        if voice_text:
-            st.info(f"🎤 {voice_text}")
+voice_text = transcribe_audio(voice_clip.getvalue()) if voice_clip is not None else ""
+if voice_text:
+    st.info(f"🎤 {voice_text}")
 
 has_img = (camera_photo is not None) or (attached_file is not None and attached_file.type.startswith("image/"))
 solve_img_btn = st.button("Solve Uploaded Photo") if has_img else False
 
-typed_prompt = st.chat_input("Ask anything...")
-final_prompt = typed_prompt if typed_prompt else (voice_text if (voice_text and st.button("Send Voice")) else ("Solve the physics problem shown in this image step-by-step." if solve_img_btn else None))
+if st.button("➕", key="plus_toggle"):
+    st.session_state.plus_open = not st.session_state.plus_open
+    st.rerun()
 
-if final_prompt:
-    st.session_state.messages.append({"role": "user", "content": final_prompt})
-    with st.chat_message("user"):
-        st.markdown(final_prompt)
-    sys_prompt = f"You are an expert Physics tutor for {level}, specializing in {topic}. Provide clear step-by-step explanations. CRITICAL KATEX RULE: Always format inline math with single dollar signs ($v = u + at$) and display equations with double dollar signs ($$s = ut + \\frac{{1}}{{2}}at^2$$). Never use \\[ \\], \\( \\), or square brackets."
-    with st.chat_message("assistant"):
-        with st.spinner("Solving..."):
-            img = camera_photo if camera_photo is not None else (attached_file if (attached_file is not None and attached_file.type.startswith("image/")) else None)
-            if img is not None:
-                answer = ask_groq_vision(final_prompt, img.getvalue(), img.type, sys_prompt)
-            else:
-                ctx_prompt = final_prompt
+typed_prompt = st.chat_input("Ask anything...")
