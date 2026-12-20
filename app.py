@@ -8,7 +8,7 @@ from pypdf import PdfReader
 import sympy as sp
 
 st.set_page_config(
-    page_title="University Physics Study Room",
+    page_title="Physics Study Room (High School & University)",
     page_icon="⚛️",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -27,10 +27,66 @@ st.markdown("""
         margin-bottom: 6px;
         border-left: 3px solid #6366f1;
     }
+    .syllabus-card {
+        background-color: #131a2a;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid #1e293b;
+        font-size: 0.85rem;
+        margin-bottom: 8px;
+    }
 </style>
 """, unsafe_allow_html=True)
 
 st_autorefresh(interval=4000, key="chat_sync")
+
+# --- COMPLETE SYLLABUS CATALOG (HIGH SCHOOL & UNIVERSITY) ---
+SYLLABUS_DATA = {
+    "High School (O-Level & A-Level)": {
+        "#hs-mechanics-properties": {
+            "title": "Mechanics & Properties of Matter",
+            "topics": "Measurements & Units, Vectors, Linear & Projectile Motion, Newton's Laws, Work/Energy/Power, Circular Motion, Simple Harmonic Motion (SHM), Gravitation, Elasticity (Hooke's Law), Fluid Mechanics & Surface Tension."
+        },
+        "#hs-heat-thermodynamics": {
+            "title": "Heat & Thermal Physics",
+            "topics": "Thermometry, Heat Capacity & Latent Heat, Heat Transfer (Conduction, Convection, Radiation), Gas Laws, Kinetic Theory of Gases, First Law of Thermodynamics."
+        },
+        "#hs-waves-optics": {
+            "title": "Waves & Geometrical/Physical Optics",
+            "topics": "Wave Properties, Sound & Resonance, Reflection & Refraction, Lenses & Mirrors, Optical Instruments, Interference, Diffraction & Polarization."
+        },
+        "#hs-electricity-magnetism": {
+            "title": "Electricity & Magnetism",
+            "topics": "Electrostatics & Capacitors, Current Electricity (Ohm's Law, Kirchhoff's Rules, Potentiometer, Wheatstone Bridge), Magnetic Fields, Electromagnetic Induction, AC Circuits."
+        },
+        "#hs-modern-nuclear": {
+            "title": "Modern & Nuclear Physics",
+            "topics": "Cathode Rays & Electrons, Photoelectric Effect, X-Rays, Bohr Atom & Spectra, Radioactivity, Nuclear Fission & Fusion, Basic Electronics (Diodes & Transistors)."
+        }
+    },
+    "University (Undergraduate)": {
+        "#uni-classical-mechanics": {
+            "title": "Classical & Analytical Mechanics",
+            "topics": "Newtonian Dynamics, Central Force Motion, Rigid Body Dynamics, Lagrangian & Hamiltonian Formulations, Calculus of Variations, Small Oscillations, Special Relativity."
+        },
+        "#uni-electrodynamics": {
+            "title": "Electromagnetism & Electrodynamics",
+            "topics": "Vector Calculus, Electrostatics (Gauss's Law, Laplace/Poisson Equations), Magnetostatics, Maxwell's Equations, Electromagnetic Waves, Waveguides & Radiation."
+        },
+        "#uni-quantum-mechanics": {
+            "title": "Quantum Mechanics I & II",
+            "topics": "Wave-Particle Duality, Schrödinger Equation (1D & 3D Wells, Harmonic Oscillator, Hydrogen Atom), Operators & Commutators, Angular Momentum & Spin, Perturbation Theory, Scattering."
+        },
+        "#uni-statistical-physics": {
+            "title": "Thermodynamics & Statistical Mechanics",
+            "topics": "Laws of Thermodynamics, Entropy & Thermodynamic Potentials, Microcanonical/Canonical/Grand Canonical Ensembles, Partition Functions, Maxwell-Boltzmann, Fermi-Dirac & Bose-Einstein Statistics."
+        },
+        "#uni-solid-state-electronics": {
+            "title": "Solid State Physics & Electronics",
+            "topics": "Crystal Structures & X-Ray Diffraction, Lattice Vibrations (Phonons), Free Electron & Band Theory of Solids, Semiconductors & PN Junctions, Magnetism & Superconductivity (BCS, Meissner Effect)."
+        }
+    }
+}
 
 # --- SECURE API KEY HANDLING ---
 def get_api_key():
@@ -109,21 +165,29 @@ with st.sidebar:
         api_key = get_api_key()
 
     student_name = st.text_input("Your Display Name", value="Physics_Student")
-    channel = st.selectbox(
-        "Select Course Room",
-        [
-            "#quantum-mechanics",
-            "#statistical-physics",
-            "#solid-state-physics",
-            "#electrodynamics",
-            "#classical-mechanics"
-        ]
+    
+    # Level & Channel Selector
+    level = st.radio(
+        "Academic Level",
+        list(SYLLABUS_DATA.keys()),
+        index=1
     )
+    
+    available_channels = list(SYLLABUS_DATA[level].keys())
+    channel = st.selectbox("Select Course Room", available_channels)
+    
+    # Show Active Syllabus Topics
+    current_syllabus = SYLLABUS_DATA[level][channel]
+    with st.expander("📋 Room Syllabus Topics", expanded=True):
+        st.markdown(
+            f"<div class='syllabus-card'><strong>{current_syllabus['title']}</strong><br><br>{current_syllabus['topics']}</div>",
+            unsafe_allow_html=True
+        )
 
     st.divider()
-    st.subheader("📚 Course Syllabus (RAG)")
+    st.subheader("📚 Extra Lecture / Exam PDFs")
     uploaded_pdfs = st.file_uploader(
-        "Upload Lecture PDFs",
+        "Upload Notes or Past Papers (PDF)",
         type="pdf",
         accept_multiple_files=True
     )
@@ -157,6 +221,7 @@ with st.sidebar:
     st.divider()
     with st.expander("📐 Constants & Scratchpad", expanded=False):
         st.markdown("""
+        <div class="constant-box">g = 9.81 m/s² | G = 6.674 × 10⁻¹¹ N·m²/kg²</div>
         <div class="constant-box">ℏ = 1.05457 × 10⁻³⁴ J·s</div>
         <div class="constant-box">c = 2.99792 × 10⁸ m/s</div>
         <div class="constant-box">k_B = 1.38065 × 10⁻²³ J/K</div>
@@ -168,8 +233,8 @@ with st.sidebar:
 # --- MAIN WORKSPACE ---
 header_col, action_col = st.columns([4, 1])
 with header_col:
-    st.header(channel)
-    st.caption("Chat live with classmates or mention **@PhysicsAI** for Socratic derivations.")
+    st.header(f"{channel}")
+    st.caption(f"**{level}** · {current_syllabus['title']}")
 with action_col:
     if st.button("Clear Room"):
         conn.execute("DELETE FROM messages WHERE channel = ?", (channel,))
@@ -182,8 +247,9 @@ if not history:
         channel,
         "PhysicsAI",
         "assistant",
-        f"Welcome to **{channel}**! Use `$ ... $` for inline equations (e.g., `$\\hat{{H}}\\psi = E\\psi$`) "
-        "or `$$ ... $$` for centered blocks. Mention **@PhysicsAI** whenever you want step-by-step tutoring."
+        f"Welcome to **{channel}** ({level})!\n\n"
+        f"**Covered Syllabus:** {current_syllabus['topics']}\n\n"
+        "Ask any concept question, paste a past-paper problem, or mention **@PhysicsAI** for step-by-step guidance."
     )
     history = get_messages(channel)
 
@@ -193,45 +259,3 @@ for sender, role, content, ts in history:
         st.markdown(f"**{sender}** · *{ts}*")
         st.markdown(content)
 
-if prompt := st.chat_input(f"Message {channel} (mention @PhysicsAI for AI help)..."):
-    save_message(channel, student_name, "user", prompt)
-    
-    unique_users = set(m[0] for m in history)
-    if "@physicsai" in prompt.lower() or len(unique_users) <= 2:
-        if not api_key:
-            save_message(
-                channel,
-                "PhysicsAI",
-                "assistant",
-                "⚠️ Please configure `GROQ_API_KEY` in Streamlit Secrets or paste your key in the sidebar."
-            )
-        else:
-            with st.spinner("PhysicsAI is deriving..."):
-                try:
-                    client = Groq(api_key=api_key)
-                    recent_chat = "\n".join([f"{m[0]}: {m[2]}" for m in history[-8:]])
-                    system_prompt = f"""
-                    You are PhysicsAI, a Socratic university physics teaching assistant in {channel}.
-                    1. Guide students step-by-step through derivations instead of giving only the final answer.
-                    2. Render all equations cleanly in LaTeX ($...$ inline, $$...$$ block).
-                    3. Cite exact PDF filenames when referencing the uploaded lecture notes below.
-
-                    Active Lecture Notes:
-                    {pdf_context if pdf_context else "No lecture PDFs uploaded."}
-
-                    Recent Chat History:
-                    {recent_chat}
-                    """
-                    completion = client.chat.completions.create(
-                    model="openai/gpt-oss-120b",
-                        
-                        messages=[
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": f"{student_name}: {prompt}"}
-                        ],
-                        temperature=0.4
-                    )
-                    save_message(channel, "PhysicsAI", "assistant", completion.choices[0].message.content)
-                except Exception as e:
-                    save_message(channel, "PhysicsAI", "assistant", f"⚠️ AI Error: {str(e)}")
-    st.rerun()
