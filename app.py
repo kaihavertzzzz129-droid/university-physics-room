@@ -265,3 +265,6 @@ with top_left:
     )
 with top_right:
     if mode == "💬 Study Chat":
+    # Everything inside here must be indented by 4 spaces
+    st.subheader("Ask a Physics Question")
+    user_query = st.text_input("Enter your question:")
