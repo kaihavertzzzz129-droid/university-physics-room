@@ -25,7 +25,7 @@ h1, h2, h3, h4, h5, h6, p, label, span, div { color: #FFFFFF !important; }
 [data-testid="stChatInput"] { background-color: #16171A !important; border: 1px solid #2E3035 !important; border-radius: 32px !important; }
 .st-key-study_chat_in [data-testid="stChatInput"] { margin-left: 52px !important; }
 .stButton > button { background-color: #16171A !important; border: 1px solid #2E3035 !important; border-radius: 22px !important; color: #FFFFFF !important; }
-.inbox-card { display: flex; align-items: center; gap: 10px; background-color: #121316; border: 1px solid #26282C; border-radius: 14px; padding: 8px 12px; margin-bottom: 8px; }
+.inbox-card { display: flex; align-items: center; gap: 10px; background-color: #121316; border: 1px solid #26282C; border-radius: 14px; padding: 8px 12px; margin-bottom: 6px; }
 .online-dot { height: 9px; width: 9px; background-color: #22C55E; border-radius: 50%; display: inline-block; margin-left: 5px; }
 .wa-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; border: 1px solid #3C4043; }
 .msg-left { background-color: #1E2025; border: 1px solid #2E3035; border-radius: 18px 18px 18px 4px; padding: 10px 14px; margin-bottom: 4px; max-width: 85%; }
@@ -105,6 +105,13 @@ if st.session_state.menu_open:
         with st.expander("4️⃣ 📖 Alternative Books"):
             for b in ALT_BOOKS[st.session_state.level]:
                 st.markdown(b)
+        if st.button("5️⃣ 🗑️ Clear Current Topic Chat", use_container_width=True):
+            c = db()
+            c.execute("DELETE FROM chat_history WHERE level=? AND topic=?", (st.session_state.level, st.session_state.topic))
+            c.commit()
+            c.close()
+            st.session_state.menu_open = False
+            st.rerun()
 
 if st.session_state.page == "chat_room":
     st.markdown("<div class='center-brand'>🌍 Physics Room • Global Chat</div>", unsafe_allow_html=True)
@@ -160,38 +167,38 @@ if st.session_state.page == "chat_room":
                 st.markdown(f"<div class='{bubble_cls}'><span style='font-size:0.72rem;opacity:0.75;'><b>{sn}</b> ({sc}) • {stag} • {stm}</span><br>{body_html}</div>", unsafe_allow_html=True)
                 if simg:
                     st.image(base64.b64decode(simg), width=230)
-                rx1, rx2, rx3 = st.columns([1, 1, 3])
-                for bcol, emo in [(rx1, "❤️"), (rx2, "👍")]:
-                    cnt = sreact.count(emo) if sreact else 0
-                    if bcol.button(f"{emo}{cnt if cnt else ''}", key=f"re_{emo}_{mid}"):
-                        c = db()
-                        c.execute("UPDATE global_room SET reactions=? WHERE id=?", ((sreact or "") + emo, mid))
-                        c.commit()
-                        c.close()
-                        st.rerun()
-                if not sstk:
-                    if sair:
-                        st.info(f"⚛️ **AI:** {sair}")
-                    elif rx3.button("⚛️ Verify", key=f"verify_{mid}"):
-                        with st.spinner("Verifying..."):
-                            img_raw = base64.b64decode(simg) if simg else None
-                            v_ans = ask_groq(stxt, f"Expert Physics tutor for {slvl}. Verify or solve concisely using KaTeX ($...$ and $$...$$).", img_raw)
+                with st.container(horizontal=True):
+                    for emo in ["❤️", "👍"]:
+                        cnt = sreact.count(emo) if sreact else 0
+                        if st.button(f"{emo}{cnt if cnt else ''}", key=f"re_{emo}_{mid}"):
                             c = db()
-                            c.execute("UPDATE global_room SET ai_reply=? WHERE id=?", (v_ans, mid))
+                            c.execute("UPDATE global_room SET reactions=? WHERE id=?", ((sreact or "") + emo, mid))
                             c.commit()
                             c.close()
                             st.rerun()
+                    if not sstk and not sair:
+                        if st.button("⚛️ Verify", key=f"verify_{mid}"):
+                            with st.spinner("Verifying..."):
+                                img_raw = base64.b64decode(simg) if simg else None
+                                v_ans = ask_groq(stxt, f"Expert Physics tutor for {slvl}. Verify or solve concisely using KaTeX ($...$ and $$...$$).", img_raw)
+                                c = db()
+                                c.execute("UPDATE global_room SET ai_reply=? WHERE id=?", (v_ans, mid))
+                                c.commit()
+                                c.close()
+                                st.rerun()
+                if not sstk and sair:
+                    st.info(f"⚛️ **AI:** {sair}")
 
             with st.expander("🎭 Stickers & 📷 Attach Picture", expanded=False):
                 gtag = st.selectbox("Tag:", ["❓ Need Help", "💡 Study Tip", "📝 Past Paper"], key="g_tag")
-                s_cols = st.columns(6)
-                for idx, stk in enumerate(["⚛️", "🔥", "💡", "👏", "🚀", "🧠"]):
-                    if s_cols[idx].button(stk, key=f"stk_{idx}"):
-                        c = db()
-                        c.execute("INSERT INTO global_room (sender, country, level, tag, message, img_b64, avatar_b64, is_sticker, reactions, ai_reply, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (me, st.session_state.user_country.strip() or "Earth", st.session_state.level, gtag, stk, "", st.session_state.avatar_b64, 1, "", "", datetime.now(timezone.utc).strftime("%H:%M UTC")))
-                        c.commit()
-                        c.close()
-                        st.rerun()
+                with st.container(horizontal=True):
+                    for idx, stk in enumerate(["⚛️", "🔥", "💡", "👏", "🚀", "🧠"]):
+                        if st.button(stk, key=f"stk_{idx}"):
+                            c = db()
+                            c.execute("INSERT INTO global_room (sender, country, level, tag, message, img_b64, avatar_b64, is_sticker, reactions, ai_reply, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (me, st.session_state.user_country.strip() or "Earth", st.session_state.level, gtag, stk, "", st.session_state.avatar_b64, 1, "", "", datetime.now(timezone.utc).strftime("%H:%M UTC")))
+                            c.commit()
+                            c.close()
+                            st.rerun()
                 gpic = st.file_uploader("Gallery Picture:", type=["png", "jpg", "jpeg"], key="g_pic")
                 gcam = st.camera_input("Snap Photo:", key="g_cam")
 
@@ -204,7 +211,6 @@ if st.session_state.page == "chat_room":
                 c.commit()
                 c.close()
                 st.rerun()
-
 else:
     level, topic = st.session_state.level, st.session_state.topic
     st.markdown("<div class='center-brand'>⚛️ Physics Room</div>", unsafe_allow_html=True)
