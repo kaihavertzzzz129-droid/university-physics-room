@@ -53,7 +53,7 @@ def post_global_msg(sender, country, topic, message):
     conn.commit()
     conn.close()
 
-def get_global_msgs(limit=25):
+def get_global_msgs(limit=20):
     conn = sqlite3.connect("physics_room.db")
     rows = conn.execute("SELECT sender, country, topic, message, created_at FROM global_room ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     conn.close()
@@ -90,7 +90,7 @@ def ask_groq_vision(prompt, img_bytes, mime, sys_prompt):
         client = Groq(api_key=api_key)
         b64 = base64.b64encode(img_bytes).decode("utf-8")
         res = client.chat.completions.create(
-            model="llama-3.2-90b-vision-preview",
+            model="meta-llama/llama-4-scout-17b-16e-instruct",
             messages=[
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}
@@ -117,7 +117,6 @@ SYLLABI = {
     "University Physics": ["Classical Mechanics (Lagrangian & Hamiltonian)", "Electromagnetism (Maxwell's Equations)", "Quantum Mechanics (Schrödinger & Operators)", "Statistical Mechanics & Thermodynamics", "Solid State Physics & Superconductivity", "Optics, Relativity & Mathematical Physics"]
 }
 
-# TOP BAR WITH THREE-BAR MENU (☰) AT TOP RIGHT
 head_left, head_right = st.columns([4, 1])
 with head_right:
     with st.popover("☰", use_container_width=True):
@@ -125,13 +124,10 @@ with head_right:
         level = st.selectbox("Study Level:", list(SYLLABI.keys()))
         topic = st.selectbox("Topic:", SYLLABI[level])
         st.markdown("---")
-
-        # INTERACTIVE GLOBAL STUDY ROOM
         with st.expander("🌍 Global Study Room (Live)", expanded=False):
-            st.caption("Connect & discuss physics with students worldwide")
-            g_name = st.text_input("Your Name:", value="Student", key="g_name")
+            g_name = st.text_input("Name:", value="Student", key="g_name")
             g_country = st.text_input("Country:", value="Uganda", key="g_country")
-            g_msg = st.text_input("Share a thought or question:", placeholder="Anyone studying Kinematics?", key="g_msg")
+            g_msg = st.text_input("Message:", placeholder="Discuss physics worldwide...", key="g_msg")
             g_c1, g_c2 = st.columns([1, 1])
             with g_c1:
                 if st.button("Send 🌍"):
@@ -141,14 +137,8 @@ with head_right:
             with g_c2:
                 if st.button("🔄 Refresh"):
                     st.rerun()
-
-            messages_global = get_global_msgs(20)
-            if not messages_global:
-                st.info("No messages yet. Say hello to the world!")
-            else:
-                for s_name, s_country, s_topic, s_text, s_time in messages_global:
-                    st.markdown(f"<div class='global-msg'><b>{s_name}</b> ({s_country}) • <i>{s_topic}</i> <span style='opacity:0.6;font-size:0.75rem;'>[{s_time}]</span><br>{s_text}</div>", unsafe_allow_html=True)
-
+            for s_name, s_country, s_topic, s_text, s_time in get_global_msgs():
+                st.markdown(f"<div class='global-msg'><b>{s_name}</b> ({s_country}) • <i>{s_topic}</i> [{s_time}]<br>{s_text}</div>", unsafe_allow_html=True)
         st.markdown("---")
         with st.expander("🧮 SymPy Math Helper"):
             expr_in = st.text_input("Expression in x:", value="x**2 - 4")
@@ -179,11 +169,10 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-# BOTTOM ACTION BAR (+ Notes/Photo, Voice, Camera)
 c1, c2, c3 = st.columns([1, 1, 1])
 with c1:
     with st.popover("➕"):
-        attached_file = st.file_uploader("PDF Notes or Question Photo:", type=["pdf", "png", "jpg", "jpeg"])
+        attached_file = st.file_uploader("PDF Notes or Photo:", type=["pdf", "png", "jpg", "jpeg"])
 with c2:
     with st.popover("🎤"):
         voice_clip = st.audio_input("Record question")
@@ -208,8 +197,11 @@ if final_prompt:
     st.session_state.messages.append({"role": "user", "content": final_prompt})
     with st.chat_message("user"):
         st.markdown(final_prompt)
-
-    sys_prompt = (
-        f"You are an expert Physics tutor for {level}, specializing in {topic}. "
-        "Provide clear step-by-step explanations. CRITICAL KATEX RULE: Always format inline math with single dollar signs ($v = u + at$) "
-        "and display equations with double dollar signs ($$s = ut + \\frac{1}{2}at^2$$). Never use \\[ \\], \\( \\), or square brackets."
+    sys_prompt = f"You are an expert Physics tutor for {level}, specializing in {topic}. Provide clear step-by-step explanations. CRITICAL KATEX RULE: Always format inline math with single dollar signs ($v = u + at$) and display equations with double dollar signs ($$s = ut + \\frac{{1}}{{2}}at^2$$). Never use \\[ \\], \\( \\), or square brackets."
+    with st.chat_message("assistant"):
+        with st.spinner("Solving..."):
+            img = camera_photo if camera_photo is not None else (attached_file if (attached_file is not None and attached_file.type.startswith("image/")) else None)
+            if img is not None:
+                answer = ask_groq_vision(final_prompt, img.getvalue(), img.type, sys_prompt)
+            else:
+                ctx_prompt = final_prompt
