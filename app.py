@@ -224,7 +224,7 @@ if prompt := st.chat_input(f"Message {channel} (mention @PhysicsAI for AI help).
                     """
                     completion = client.chat.completions.create(
                     model="openai/gpt-oss-120b",
-                        ,
+                        
                         messages=[
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": f"{student_name}: {prompt}"}
