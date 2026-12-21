@@ -35,7 +35,7 @@ h1, h2, h3, h4, h5, h6, p, label, span, div { color: #FFFFFF !important; }
 """, unsafe_allow_html=True)
 
 def db():
-    conn = sqlite3.connect("physics_room.db")
+    conn = sqlite3.connect("physics_room-v2.db")
     cols = [r[1] for r in conn.execute("PRAGMA table_info(chat_history)").fetchall()]
     if cols and "role" not in cols:
         conn.execute("DROP TABLE chat_history")
