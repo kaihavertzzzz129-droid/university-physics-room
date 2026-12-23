@@ -1,5 +1,4 @@
 import base64
-import html
 import io
 import sqlite3
 import time
@@ -8,7 +7,7 @@ from groq import Groq
 from PIL import Image
 import sympy as sp
 
-# 1. PAGE CONFIG (Wide layout for Split-Screen Study Hub + Global Chat)
+# 1. PAGE CONFIG
 st.set_page_config(
     page_title="Physics Room | Study Hub",
     page_icon="⚛️",
@@ -16,7 +15,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# 2. EXACT MIDNIGHT-INDIGO & VIOLET THEME
+# 2. MIDNIGHT-INDIGO & VIOLET THEME
 st.markdown("""
 <style>
     .stApp {
@@ -60,59 +59,6 @@ st.markdown("""
         border: 1px solid #322854 !important;
         border-radius: 10px !important;
     }
-    .hub-header {
-        text-align: center;
-        padding: 12px 0 6px 0;
-    }
-    .hub-title {
-        font-size: 1.5rem;
-        font-weight: 700;
-        letter-spacing: 2px;
-        color: #F4F2FF;
-    }
-    .hub-sub {
-        color: #A89EC9;
-        font-size: 0.85rem;
-    }
-    .chat-card {
-        background-color: #18142B;
-        border: 1px solid #2B2247;
-        border-radius: 10px;
-        padding: 10px 12px;
-        margin-bottom: 10px;
-    }
-    .chat-header-line {
-        display: flex;
-        align-items: center;
-        margin-bottom: 4px;
-        font-size: 0.88rem;
-    }
-    .chat-avatar {
-        width: 24px;
-        height: 24px;
-        border-radius: 50%;
-        object-fit: cover;
-        margin-right: 8px;
-        border: 1px solid #7C5CFF;
-    }
-    .chat-pinned {
-        background-color: #211A3D;
-        border-left: 4px solid #7C5CFF;
-        border-radius: 8px;
-        padding: 10px 12px;
-        margin-bottom: 12px;
-        font-size: 0.88rem;
-        color: #E2DCFF;
-    }
-    .badge-lvl {
-        background-color: #2D2354;
-        color: #C4B5FD;
-        padding: 2px 8px;
-        border-radius: 12px;
-        font-size: 0.72rem;
-        font-weight: 600;
-        margin-left: 6px;
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -142,12 +88,13 @@ for col_name, col_def in [
         conn.execute(f"ALTER TABLE messages ADD COLUMN {col_name} {col_def}")
 conn.commit()
 
-# 4. GROQ CLIENT SETUP (Safe secrets lookup)
+# 4. GROQ CLIENT SETUP
 try:
     api_key = st.secrets.get("GROQ_API_KEY", "")
 except Exception:
     api_key = ""
 client = Groq(api_key=api_key) if api_key else None
+
 
 def compress_avatar(uploaded_file) -> str:
     img = Image.open(uploaded_file).convert("RGB")
@@ -155,6 +102,7 @@ def compress_avatar(uploaded_file) -> str:
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=75)
     return base64.b64encode(buf.getvalue()).decode("utf-8")
+
 
 # 5. SESSION STATE DEFAULTS
 if "active_tool" not in st.session_state:
@@ -172,9 +120,13 @@ if "last_post_time" not in st.session_state:
 with st.expander("👤 Learner Profile (Set Custom Name, Country & 96x96 Avatar)", expanded=False):
     p1, p2, p3 = st.columns([1.2, 1.2, 1.5])
     with p1:
-        st.session_state.student_name = st.text_input("Display Name", value=st.session_state.student_name, max_chars=25)
+        st.session_state.student_name = st.text_input(
+            "Display Name", value=st.session_state.student_name, max_chars=25
+        )
     with p2:
-        st.session_state.student_country = st.text_input("Country / School", value=st.session_state.student_country, max_chars=25)
+        st.session_state.student_country = st.text_input(
+            "Country / School", value=st.session_state.student_country, max_chars=25
+        )
     with p3:
         pic = st.file_uploader("Profile Photo", type=["png", "jpg", "jpeg"])
         if pic:
@@ -186,12 +138,8 @@ hub_col, chat_col = st.columns([1.85, 1.0], gap="medium")
 
 # ==================== LEFT PANEL: STUDY HUB ====================
 with hub_col:
-    st.markdown("""
-        <div class="hub-header">
-            <div class="hub-title">⚛️ STUDY HUB</div>
-            <div class="hub-sub">O-Level • A-Level • University Physics Workspace</div>
-        </div>
-    """, unsafe_allow_html=True)
+    st.markdown("### ⚛️ STUDY HUB")
+    st.caption("O-Level • A-Level • University Physics Workspace")
 
     b1, b2, b3 = st.columns(3)
     with b1:
@@ -208,7 +156,10 @@ with hub_col:
         # --- TOOL 1: AI PHYSICS TUTOR ---
         if st.session_state.active_tool == "AI Tutor":
             st.subheader("🤖 Step-by-Step AI Physics Tutor")
-            syllabus = st.selectbox("Syllabus Level", ["O-Level Physics", "A-Level Physics", "University Physics"])
+            syllabus = st.selectbox(
+                "Syllabus Level",
+                ["O-Level Physics", "A-Level Physics", "University Physics"]
+            )
             question = st.text_area(
                 "Enter your physics problem or concept:",
                 placeholder="e.g., Derive the escape velocity from Earth's surface...",
@@ -225,7 +176,10 @@ with hub_col:
                                 messages=[
                                     {
                                         "role": "system",
-                                        "content": f"You are an expert {syllabus} tutor. Give clear, step-by-step derivations and explanations using proper LaTeX ($...$ and $$...$$)."
+                                        "content": (
+                                            f"You are an expert {syllabus} tutor. Give clear, step-by-step "
+                                            "derivations and explanations using proper LaTeX ($...$ and $$...$$)."
+                                        )
                                     },
                                     {"role": "user", "content": question}
                                 ]
@@ -247,7 +201,8 @@ with hub_col:
                         try:
                             prompt = (
                                 f"Create 1 multiple-choice physics question for {q_level} on {q_topic}. "
-                                "Format strictly as:\nQUESTION: ...\nA) ...\nB) ...\nC) ...\nD) ...\nANSWER: <A/B/C/D>\nEXPLANATION: ..."
+                                "Format strictly as:\nQUESTION: ...\nA) ...\nB) ...\nC) ...\nD) ...\n"
+                                "ANSWER: <A/B/C/D>\nEXPLANATION: ..."
                             )
                             r = client.chat.completions.create(
                                 model="openai/gpt-oss-120b",
@@ -265,3 +220,25 @@ with hub_col:
                     if len(parts) > 1 and parts[1].strip():
                         correct_letter = parts[1].strip()[0].upper()
                         if user_ans == correct_letter:
+                            st.success(f"Correct! ({correct_letter})")
+                        else:
+                            st.error(f"Incorrect. Correct answer is {correct_letter}.")
+                        st.info("ANSWER:" + parts[1])
+
+        # --- TOOL 3: SYMPY SYMBOLIC CALCULATOR ---
+        elif st.session_state.active_tool == "Calculator":
+            st.subheader("🧮 Symbolic Physics & Algebra Calculator")
+            st.caption(
+                "Evaluate expressions, derivatives, or integrals "
+                "(e.g., `integrate(9.8 * t, t)` or `diff(sin(x), x)`)."
+            )
+            expr_input = st.text_input("Expression", value="integrate(9.8 * t, t)")
+            if st.button("Compute ⚡", use_container_width=True):
+                try:
+                    t, x, y, z, v, a, m, g = sp.symbols("t x y z v a m g")
+                    local_syms = {
+                        "t": t, "x": x, "y": y, "z": z,
+                        "v": v, "a": a, "m": m, "g": g,
+                        "integrate": sp.integrate, "diff": sp.diff,
+                        "solve": sp.solve, "simplify": sp.simplify,
+                        "sin": sp.sin, "cos": sp.cos, "tan": sp.tan,
