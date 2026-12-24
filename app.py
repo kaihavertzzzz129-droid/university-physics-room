@@ -23,7 +23,6 @@ compress_image = getattr(pd_mod, "compress_image", lambda raw, size=(96, 96): ""
 plot_physics_function = getattr(pd_mod, "plot_physics_function", None)
 plot_uneb_practical = getattr(pd_mod, "plot_uneb_practical", None)
 
-
 def _fallback_groq(prompt, level="A-Level", history=None, pdf_text="", image_b64=""):
     api_key = st.secrets.get("GROQ_API_KEY", os.environ.get("GROQ_API_KEY", ""))
     if not api_key:
@@ -60,7 +59,6 @@ def _fallback_groq(prompt, level="A-Level", history=None, pdf_text="", image_b64
     msgs.append({"role": "user", "content": user_content})
     resp = client.chat.completions.create(model="openai/gpt-oss-120b", messages=msgs)
     return resp.choices[0].message.content
-
 
 run_groq_tutor = getattr(pd_mod, "run_groq_tutor", None) or _fallback_groq
 build_cbc_scenario = getattr(pd_mod, "build_cbc_scenario", None) or (
@@ -132,7 +130,7 @@ st.markdown(
 init_db()
 
 if "messages" not in st.session_state:
-    st.session_state.messages = []
+    st.session_state.messages = list()
 if "student_name" not in st.session_state:
     st.session_state.student_name = "Physicist"
 if "student_tag" not in st.session_state:
@@ -213,9 +211,8 @@ with st.sidebar:
         )
 
     if st.button("🗑️ Clear Private Chat", use_container_width=True):
-        st.session_state.messages = []
+        st.session_state.messages = list()
         st.rerun()
-
 # ---------------------------------------------------------
 # 5. WORKSPACE 1: PRIVATE AI PHYSICS TUTOR
 # ---------------------------------------------------------
@@ -278,7 +275,6 @@ if workspace == "⚛️ Hello Physicist (Private)":
             if st.button("Compute with SymPy", key="sympy_run_btn"):
                 try:
                     x = sp.Symbol("x")
-                    if "=" in sym_expr_str:
                     if "=" in sym_expr_str:
                         lhs, rhs = sym_expr_str.split("=", 1)
                         expr = sp.sympify(lhs) - sp.sympify(rhs)
