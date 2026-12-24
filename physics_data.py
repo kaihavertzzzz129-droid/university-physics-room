@@ -33,11 +33,14 @@ def init_db():
 def to_katex(text: str) -> str:
     if not text:
         return ""
+    # Convert \[...\] and \(...\) to $$...$$ and $...$
     text = re.sub(r"\\\[(.*?)\\\]", r"$$\1$$", text, flags=re.DOTALL)
     text = re.sub(r"\\\((.*?)\\\)", r"$\1$", text, flags=re.DOTALL)
+    # Fix accidental double-escaped backslashes like \\text or \\times
+    text = text.replace("\\\\text", "\\text").replace("\\\\times", "\\times")
+    # Fix \text(...) parentheses into \text{...} curly braces for KaTeX
+    text = re.sub(r"\\text\(([^)]+)\)", r"\\text{\1}", text)
     return text
-
-
 def compress_image(uploaded_file, max_size: int = 1024) -> str:
     img = Image.open(uploaded_file).convert("RGB")
     img.thumbnail((max_size, max_size))
