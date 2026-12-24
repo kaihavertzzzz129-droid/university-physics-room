@@ -310,3 +310,70 @@ elif workspace == "📚 Notes, Textbooks & UNEB":
     with tab_books:
         st.subheader("Verified Open-Access Physics Textbooks & Curriculum Guides")
         if isinstance(TEXTBOOKS, dict):
+            for lvl_name, book_list in TEXTBOOKS.items():
+                st.markdown(f"**{lvl_name}**")
+                for b in book_list:
+                    st.markdown(f"- {b}" if isinstance(b, str) else f"- [{b.get('title', 'Reference')}]({b.get('url', '#')})")
+        elif isinstance(TEXTBOOKS, list):
+            for book in TEXTBOOKS:
+                if isinstance(book, str):
+                    st.markdown(f"- {book}")
+                elif isinstance(book, dict):
+                    st.markdown(f"- [{book.get('title', 'Reference')}]({book.get('url', '#')}) — {book.get('level', '')}")
+
+    with tab_cbc:
+        st.subheader("🇺🇬 UNEB Competency-Based Curriculum (CBC) Scenario & RACE Self-Grader")
+        cbc_topic = st.text_input("Enter Physics Topic for UNEB Scenario", value="Heat Transfer & Specific Heat Capacity", key="cbc_topic_input")
+        if st.button("🎲 Generate New UNEB CBC Scenario", key="cbc_gen_btn"):
+            with st.spinner("Building UNEB CBC real-world scenario..."):
+                st.session_state.cbc_scenario = to_katex(build_cbc_scenario(cbc_topic, st.session_state.study_level))
+                st.session_state.cbc_feedback = ""
+
+        if st.session_state.cbc_scenario:
+            st.info(st.session_state.cbc_scenario)
+            student_ans = st.text_area("Write your RACE response (Reason, Application, Calculation, Evaluation):", height=160, key="cbc_student_answer")
+            if st.button("✅ Grade My Response (Out of 10)", key="cbc_grade_btn"):
+                if not student_ans.strip():
+                    st.warning("Write your solution above before grading.")
+                else:
+                    with st.spinner("Scoring across Reason, Application, Calculation & Evaluation..."):
+                        res = grade_cbc_response(st.session_state.cbc_scenario, student_ans, st.session_state.study_level)
+                        st.session_state.cbc_feedback = to_katex(res)
+
+        if st.session_state.cbc_feedback:
+            st.markdown("### 📝 RACE Assessment Feedback")
+            st.markdown(st.session_state.cbc_feedback)
+
+# ---------------------------------------------------------
+# 7. WORKSPACE 3: GLOBAL PHYSICIST CHATROOM
+# ---------------------------------------------------------
+else:
+    rendered = False
+    for attr_name in dir(chat_room):
+        if attr_name.startswith("_"):
+            continue
+        candidate = getattr(chat_room, attr_name)
+        if callable(candidate) and getattr(candidate, "__module__", "") == "chat_room":
+            try:
+                candidate(student_name=st.session_state.student_name, student_tag=st.session_state.student_tag, avatar_b64=st.session_state.avatar_b64)
+            except TypeError:
+                candidate()
+            rendered = True
+            break
+
+    if not rendered:
+        st.title("🌍 Global Physicist Chatroom")
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS global_chat (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, tag TEXT, msg TEXT, ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+            rows = conn.execute("SELECT name, tag, msg, ts FROM global_chat ORDER BY id DESC LIMIT 40").fetchall()
+
+        post_text = st.chat_input("Share a physics insight or question with students worldwide...")
+        if post_text:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("INSERT INTO global_chat (name, tag, msg) VALUES (?, ?, ?)", (st.session_state.student_name, st.session_state.student_tag, post_text))
+            st.rerun()
+
+        for r_name, r_tag, r_msg, r_ts in reversed(rows):
+            with st.chat_message("user"):
+                st.markdown(f"**{r_name}** *({r_tag})* • `{r_ts}`\n\n{to_katex(r_msg)}")
+
