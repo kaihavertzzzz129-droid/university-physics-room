@@ -4,8 +4,14 @@ import sqlite3
 import streamlit as st
 import sympy as sp
 from pypdf import PdfReader
+from groq import Groq
+
 import chat_room
 import physics_data as pd_mod
+
+# ---------------------------------------------------------
+# 1. SAFE IMPORTS & GROQ FALLBACK HELPERS
+# ---------------------------------------------------------
 DB_PATH = getattr(pd_mod, "DB_PATH", "physics_room-v2.db")
 LEVEL_NOTES = getattr(pd_mod, "LEVEL_NOTES", {})
 TEXTBOOKS = getattr(pd_mod, "TEXTBOOKS", [])
@@ -16,11 +22,62 @@ to_katex = getattr(pd_mod, "to_katex", lambda text: text)
 compress_image = getattr(pd_mod, "compress_image", lambda raw, size=(96, 96): "")
 plot_physics_function = getattr(pd_mod, "plot_physics_function", None)
 plot_uneb_practical = getattr(pd_mod, "plot_uneb_practical", None)
-run_groq_tutor = getattr(pd_mod, "run_groq_tutor", None)
-build_cbc_scenario = getattr(pd_mod, "build_cbc_scenario", None)
-grade_cbc_response = getattr(pd_mod, "grade_cbc_response", None)
+
+
+def _fallback_groq(prompt, level="A-Level", history=None, pdf_text="", image_b64=""):
+    api_key = st.secrets.get("GROQ_API_KEY", os.environ.get("GROQ_API_KEY", ""))
+    if not api_key:
+        return "⚠️ Missing `GROQ_API_KEY` in Streamlit Secrets."
+    client = Groq(api_key=api_key)
+    sys_msg = (
+        f"You are an expert Physics Tutor for {level}. "
+        "Show clear step-by-step derivations, SI units, and wrap all math in $...$ or $$...$$."
+    )
+    user_content = prompt
+    if pdf_text:
+        user_content += f"\n\n[Attached PDF Context]:\n{pdf_text}"
+    if image_b64:
+        resp = client.chat.completions.create(
+            model="qwen/qwen3.8-27b",
+            messages=[
+                {"role": "system", "content": sys_msg},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": user_content},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"},
+                        },
+                    ],
+                },
+            ],
+        )
+        return resp.choices[0].message.content
+    msgs = [{"role": "system", "content": sys_msg}]
+    for m in (history or [])[-6:]:
+        msgs.append({"role": m["role"], "content": m["content"]})
+    msgs.append({"role": "user", "content": user_content})
+    resp = client.chat.completions.create(model="openai/gpt-oss-120b", messages=msgs)
+    return resp.choices[0].message.content
+
+
+run_groq_tutor = getattr(pd_mod, "run_groq_tutor", None) or _fallback_groq
+build_cbc_scenario = getattr(pd_mod, "build_cbc_scenario", None) or (
+    lambda topic, lvl: _fallback_groq(
+        f"Create one realistic Ugandan UNEB CBC Physics scenario problem on '{topic}' for {lvl} with data and tasks.",
+        level=lvl,
+    )
+)
+grade_cbc_response = getattr(pd_mod, "grade_cbc_response", None) or (
+    lambda scen, ans, lvl: _fallback_groq(
+        f"Grade this {lvl} student response out of 10 using UNEB RACE criteria (Reason, Application, Calculation, Evaluation).\n\nScenario:\n{scen}\n\nStudent Answer:\n{ans}",
+        level=lvl,
+    )
+)
+
 # ---------------------------------------------------------
-# 1. PAGE CONFIG & PURE-BLACK OLED THEME (#000000)
+# 2. PAGE CONFIG & PURE-BLACK OLED THEME (#000000)
 # ---------------------------------------------------------
 st.set_page_config(
     page_title="Physics Room | AI Physics Tutor & Study Hub",
@@ -70,7 +127,7 @@ st.markdown(
 )
 
 # ---------------------------------------------------------
-# 2. INITIALIZE DATABASE & SESSION STATE
+# 3. INITIALIZE DATABASE & SESSION STATE
 # ---------------------------------------------------------
 init_db()
 
@@ -88,9 +145,8 @@ if "cbc_scenario" not in st.session_state:
     st.session_state.cbc_scenario = ""
 if "cbc_feedback" not in st.session_state:
     st.session_state.cbc_feedback = ""
-
 # ---------------------------------------------------------
-# 3. SIDEBAR (>> NAVIGATION & PROFILE)
+# 4. SIDEBAR (>> NAVIGATION & PROFILE)
 # ---------------------------------------------------------
 with st.sidebar:
     st.title("⚛️ Physics Room")
@@ -160,7 +216,7 @@ with st.sidebar:
         st.rerun()
 
 # ---------------------------------------------------------
-# 4. WORKSPACE 1: PRIVATE AI PHYSICS TUTOR
+# 5. WORKSPACE 1: PRIVATE AI PHYSICS TUTOR
 # ---------------------------------------------------------
 if workspace == "⚛️ Hello Physicist (Private)":
     st.markdown(
@@ -260,7 +316,6 @@ if workspace == "⚛️ Hello Physicist (Private)":
                     st.pyplot(fig)
                 except Exception as exc:
                     st.error(f"Plot error: {exc}")
-
         # --- TAB D: UNEB PRACTICAL GRAPH HELPER ---
         with tab_uneb:
             st.caption("Enter comma-separated experimental values for UNEB 535/2 or P510/3.")
@@ -277,7 +332,14 @@ if workspace == "⚛️ Hello Physicist (Private)":
                     ys = [float(v.strip()) for v in y_vals_str.split(",") if v.strip()]
                     fig, slope, intercept, r2 = plot_uneb_practical(xs, ys, x_label, y_label)
                     st.pyplot(fig)
-                    st.latex("y = " + str(round(slope, 4)) + "x + (" + str(round(intercept, 4)) + "), R^2 = " + str(round(r2, 4)))
+                    st.latex(
+                        "y = "
+                        + str(round(slope, 4))
+                        + "x + ("
+                        + str(round(intercept, 4))
+                        + "), R^2 = "
+                        + str(round(r2, 4))
+                    )
                 except Exception as exc:
                     st.error(f"Graph data error: {exc}")
 
@@ -367,7 +429,7 @@ if workspace == "⚛️ Hello Physicist (Private)":
                 )
 
 # ---------------------------------------------------------
-# 5. WORKSPACE 2: NOTES, TEXTBOOKS & UNEB CBC LAB
+# 6. WORKSPACE 2: NOTES, TEXTBOOKS & UNEB CBC LAB
 # ---------------------------------------------------------
 elif workspace == "📚 Notes, Textbooks & UNEB":
     st.title("📚 Notes, Textbooks & UNEB CBC Lab")
@@ -376,42 +438,65 @@ elif workspace == "📚 Notes, Textbooks & UNEB":
     )
 
     with tab_notes:
-        level_choice = st.selectbox(
-            "Select Syllabus Level",
-            list(LEVEL_NOTES.keys()),
-            key="notes_level_select",
-        )
-        search_note = (
-            st.text_input(
-                "Search topic or keyword",
-                placeholder="e.g. Mechanics, Electromagnetism, Quantum, Waves...",
-                key="notes_search_input",
+        level_options = list(LEVEL_NOTES.keys()) if isinstance(LEVEL_NOTES, dict) else []
+        if not level_options:
+            st.info("No syllabus notes loaded yet.")
+        else:
+            level_choice = st.selectbox(
+                "Select Syllabus Level",
+                level_options,
+                key="notes_level_select",
             )
-            .strip()
-            .lower()
-        )
+            search_note = (
+                st.text_input(
+                    "Search topic or keyword",
+                    placeholder="e.g. Mechanics, Electromagnetism, Quantum, Waves...",
+                    key="notes_search_input",
+                )
+                .strip()
+                .lower()
+            )
 
-        topics_dict = LEVEL_NOTES.get(level_choice, {})
-        for topic_title, topic_body in topics_dict.items():
-            if (
-                search_note
-                and search_note not in topic_title.lower()
-                and search_note not in topic_body.lower()
-            ):
-                continue
-            with st.expander(f"📘 {topic_title}", expanded=False):
-                rendered_note = to_katex(topic_body)
-                st.markdown(rendered_note)
-                safe_fname = "".join(
-                    ch if ch.isalnum() else "_" for ch in topic_title.lower()
-                )
-                st.download_button(
-                    label=f"⬇️ Download {topic_title} (.md)",
-                    data=rendered_note,
-                    file_name=f"{safe_fname}.md",
-                    mime="text/markdown",
-                    key=f"dl_{level_choice}_{safe_fname}",
-                )
+            raw_topics = LEVEL_NOTES.get(level_choice, [])
+            topic_pairs = []
+            if isinstance(raw_topics, dict):
+                topic_pairs = list(raw_topics.items())
+            elif isinstance(raw_topics, list):
+                for idx, entry in enumerate(raw_topics, 1):
+                    if isinstance(entry, dict):
+                        t_title = entry.get("title") or entry.get("topic") or f"Topic {idx}"
+                        t_body = (
+                            entry.get("content")
+                            or entry.get("notes")
+                            or entry.get("body")
+                            or str(entry)
+                        )
+                        topic_pairs.append((t_title, t_body))
+                    elif isinstance(entry, (list, tuple)) and len(entry) >= 2:
+                        topic_pairs.append((str(entry[0]), str(entry[1])))
+                    else:
+                        topic_pairs.append((f"Topic {idx}", str(entry)))
+
+            for topic_title, topic_body in topic_pairs:
+                if (
+                    search_note
+                    and search_note not in topic_title.lower()
+                    and search_note not in topic_body.lower()
+                ):
+                    continue
+                with st.expander(f"📘 {topic_title}", expanded=False):
+                    rendered_note = to_katex(topic_body)
+                    st.markdown(rendered_note)
+                    safe_fname = "".join(
+                        ch if ch.isalnum() else "_" for ch in topic_title.lower()
+                    )
+                    st.download_button(
+                        label=f"⬇️ Download {topic_title} (.md)",
+                        data=rendered_note,
+                        file_name=f"{safe_fname}.md",
+                        mime="text/markdown",
+                        key=f"dl_{level_choice}_{safe_fname}",
+                    )
 
     with tab_books:
         st.subheader("Verified Open-Access Physics Textbooks & Curriculum Guides")
@@ -452,28 +537,3 @@ elif workspace == "📚 Notes, Textbooks & UNEB":
                             grade_cbc_response(
                                 st.session_state.cbc_scenario,
                                 student_ans,
-                                st.session_state.study_level,
-                            )
-                        )
-
-        if st.session_state.cbc_feedback:
-            st.markdown("### 📝 RACE Assessment Feedback")
-            st.markdown(st.session_state.cbc_feedback)
-
-# ---------------------------------------------------------
-# 6. WORKSPACE 3: GLOBAL PHYSICIST CHATROOM
-# ---------------------------------------------------------
-else:
-    for fn_name in ("render_chat_room", "show_chat_room", "chat_room_page", "main"):
-        if hasattr(chat_room, fn_name):
-            fn = getattr(chat_room, fn_name)
-            try:
-                fn(
-                    student_name=st.session_state.student_name,
-                    student_tag=st.session_state.student_tag,
-                    avatar_b64=st.session_state.avatar_b64,
-                )
-            except TypeError:
-                fn()
-            break
-            
