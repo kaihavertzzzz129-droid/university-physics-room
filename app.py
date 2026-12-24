@@ -5,7 +5,7 @@ import streamlit as st
 import sympy as sp
 from pypdf import PdfReader
 
-from chat_room import render_chat_room
+import chat_room
 from physics_data import (
     DB_PATH,
     LEVEL_NOTES,
