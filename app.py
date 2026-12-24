@@ -109,36 +109,39 @@ with st.sidebar:
 
     st.divider()
     st.subheader("🎓 Study Level")
+    levels = [
+        "O-Level (UCE 535)",
+        "A-Level (UACE P510)",
+        "University (BSc Physics Y1–Y3)",
+    ]
     st.session_state.study_level = st.selectbox(
         "Curriculum Level",
-        [
-            "O-Level (UCE 535)",
-            "A-Level (UACE P510)",
-            "University (BSc Physics Y1–Y3)",
-        ],
-        index=[
-            "O-Level (UCE 535)",
-            "A-Level (UACE P510)",
-            "University (BSc Physics Y1–Y3)",
-        ].index(st.session_state.study_level),
+        levels,
+        index=levels.index(st.session_state.study_level),
         key="sidebar_level_select",
     )
 
     st.divider()
     st.subheader("👤 Physicist Profile")
-    st.session_state.student_name = st.text_input(
-        "Display Name",
-        value=st.session_state.student_name,
-        max_chars=30,
-        key="sidebar_name_input",
-    ).strip() or "Physicist"
+    st.session_state.student_name = (
+        st.text_input(
+            "Display Name",
+            value=st.session_state.student_name,
+            max_chars=30,
+            key="sidebar_name_input",
+        ).strip()
+        or "Physicist"
+    )
 
-    st.session_state.student_tag = st.text_input(
-        "University / School / Country",
-        value=st.session_state.student_tag,
-        max_chars=40,
-        key="sidebar_tag_input",
-    ).strip() or "Global"
+    st.session_state.student_tag = (
+        st.text_input(
+            "University / School / Country",
+            value=st.session_state.student_tag,
+            max_chars=40,
+            key="sidebar_tag_input",
+        ).strip()
+        or "Global"
+    )
 
     avatar_file = st.file_uploader(
         "Profile Picture (JPG/PNG)",
@@ -169,12 +172,10 @@ if workspace == "⚛️ Hello Physicist (Private)":
         unsafe_allow_html=True,
     )
 
-    # Render chat history
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
             st.markdown(to_katex(msg["content"]))
 
-    # Compact Tools Popover above/near input
     with st.popover("➕ Tools (Attachments, SymPy, Graphs & Constants)"):
         tab_attach, tab_sympy, tab_graph, tab_uneb, tab_drawer = st.tabs(
             [
@@ -276,3 +277,4 @@ if workspace == "⚛️ Hello Physicist (Private)":
             if st.button("Generate Line of Best Fit", key="uneb_plot_btn"):
                 try:
                     xs = [float(v.strip()) for v in x_vals_str.split(",") if v.strip()]
+                    ys = [float(v.strip()) for v in y_vals_str.split(",") if v.strip()]
