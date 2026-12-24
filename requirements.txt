@@ -1,7 +1,7 @@
-streamlit>=1.39.0
-groq>=0.13.0
-pypdf>=5.0.0
-sympy>=1.13.0
-streamlit-autorefresh>=1.0.1
+streamlit
+groq
+Pillow
+sympy
+pypdf
 matplotlib
 numpy
