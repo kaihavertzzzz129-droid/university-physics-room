@@ -1,150 +1,254 @@
-import base64, io, sqlite3, time, uuid
+import os
 import streamlit as st
 from groq import Groq
-from PIL import Image
-from pypdf import PdfReader
+from chat_room import render_chat_room
+from physics_data import (
+    COURSES,
+    TEXTBOOKS,
+    UNEB_CBC_PAPERS,
+    extract_pdf_text,
+    init_db,
+    to_katex,
+)
 
-st.set_page_config(page_title="Physics Room", page_icon="⚛️", layout="wide", initial_sidebar_state="collapsed")
-st.markdown("<style>.stApp{background-color:#000000;color:#FFFFFF;} header[data-testid='stHeader']{background-color:#000000;} section[data-testid='stSidebar']{background-color:#0A0A0A;}</style>", unsafe_allow_html=True)
+# Page Config
+st.set_page_config(
+    page_title="Physics Room | AI Tutor & Global Study Hub",
+    page_icon="⚛️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-conn = sqlite3.connect("physics_room-v2.db", check_same_thread=False)
-conn.execute("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT DEFAULT 'user', sender TEXT DEFAULT 'Student', country TEXT DEFAULT '', avatar TEXT DEFAULT '', level TEXT DEFAULT 'A-Level', content TEXT NOT NULL)")
-cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
-for c, d in [("role", "TEXT DEFAULT 'user'"), ("sender", "TEXT DEFAULT 'Student'"), ("country", "TEXT DEFAULT ''"), ("avatar", "TEXT DEFAULT ''"), ("level", "TEXT DEFAULT 'A-Level'")]:
-    if c not in cols:
-        conn.execute(f"ALTER TABLE messages ADD COLUMN {c} {d}")
-conn.commit()
+# Pure-Black (#000000) Dark Mode & Mobile-Friendly Styling
+st.markdown(
+    """
+    <style>
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"], [data-testid="stSidebar"] {
+            background-color: #000000 !important;
+            color: #FFFFFF !important;
+        }
+        [data-testid="stSidebar"] {
+            border-right: 1px solid #222222 !important;
+        }
+        .stChatMessage {
+            background-color: #0A0A0A !important;
+            border: 1px solid #1E1E1E !important;
+            border-radius: 12px !important;
+            padding: 12px !important;
+        }
+        .stButton>button {
+            background-color: #111111 !important;
+            color: #FFFFFF !important;
+            border: 1px solid #333333 !important;
+            border-radius: 8px !important;
+        }
+        .stButton>button:hover {
+            border-color: #FFFFFF !important;
+            background-color: #1A1A1A !important;
+        }
+        div[data-testid="stExpander"] {
+            background-color: #080808 !important;
+            border: 1px solid #222222 !important;
+            border-radius: 8px !important;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
-try:
-    client = Groq(api_key=st.secrets["GROQ_API_KEY"])
-except Exception:
-    client = None
+# Initialize SQLite
+init_db()
 
-def to_katex(text: str) -> str:
-    return text.replace("\\\\", "\\").replace("\\[", "$$").replace("\\]", "$$").replace("\\(", "$").replace("\\)", "$")
 
-def compress_img(f, size=(96, 96)) -> str:
-    img = Image.open(f).convert("RGB").resize(size)
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=75)
-    return base64.b64encode(buf.getvalue()).decode("utf-8")
-
-def decode_avatar(b64_str: str):
-    if not b64_str:
-        return "🧑‍🎓"
+def get_groq_client():
+    """Safely retrieve Groq API key from Streamlit secrets or environment."""
+    api_key = None
     try:
-        return Image.open(io.BytesIO(base64.b64decode(b64_str)))
+        api_key = st.secrets.get("GROQ_API_KEY")
     except Exception:
-        return "🧑‍🎓"
+        api_key = None
+    if not api_key:
+        api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        return None
+    return Groq(api_key=api_key)
 
-def extract_pdf(f) -> str:
+
+def ask_groq(prompt: str, level: str = "University", history=None) -> str:
+    """Query Groq openai/gpt-oss-120b with strict KaTeX formatting."""
+    client = get_groq_client()
+    if client is None:
+        return "⚠️ **Missing `GROQ_API_KEY`**: Add your Groq API key in Streamlit Cloud Secrets (`GROQ_API_KEY = 'gsk_...'`)."
+
+    system_msg = (
+        f"You are Physics Room AI, an expert physics tutor for {level} students. "
+        "Provide clear, rigorous, step-by-step physics explanations. "
+        "Format ALL inline math with single dollar signs ($...$) and ALL display equations with double dollar signs ($$...$$). "
+        "Never use \\( \\) or \\[ \\]. If grading a Ugandan UNEB Competency-Based Curriculum (CBC) scenario, "
+        "evaluate Relevance, Accuracy, Coherence, and Excellence (RACE)."
+    )
+
+    messages = [{"role": "system", "content": system_msg}]
+    if history:
+        for m in history[-8:]:
+            messages.append({"role": m["role"], "content": m["content"]})
+    messages.append({"role": "user", "content": prompt})
+
     try:
-        reader = PdfReader(f)
-        return "\n".join(page.extract_text() or "" for page in reader.pages[:4])[:3500]
-    except Exception:
-        return ""
+        completion = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=messages,
+            temperature=0.3,
+            max_tokens=2048,
+        )
+        return to_katex(completion.choices[0].message.content)
+    except Exception as e:
+        return f"⚠️ **AI Connection Error**: `{e}`"
 
-for k, v in [("sid", str(uuid.uuid4())), ("private_msgs", []), ("active_note", ""), ("note_title", "physics_notes"), ("quiz_raw", ""), ("reg_step", 1), ("name", ""), ("country", ""), ("user_lvl", "A-Level"), ("avatar", ""), ("last_post", 0.0)]:
-    st.session_state.setdefault(k, v)
 
-UNDERGRAD_COURSES = [
-    "Y1: Classical Mechanics & Properties of Matter", "Y1: Vibrations, Waves & Geometrical Optics", "Y1: Electricity & Magnetism",
-    "Y1: Thermal Physics & Kinetic Theory", "Y1: Mathematical Methods for Physics I", "Y1: Experimental Physics & Error Analysis",
-    "Y2: Electrodynamics (Maxwell's Equations)", "Y2: Quantum Mechanics I", "Y2: Thermodynamics & Statistical Mechanics",
-    "Y2: Electronics & Semiconductor Devices", "Y2: Mathematical Methods for Physics II", "Y2: Atomic & Molecular Physics",
-    "Y3: Quantum Mechanics II", "Y3: Solid State Physics I (Crystal & Free Electron)", "Y3: Solid State Physics II (Band Theory & Superconductivity)",
-    "Y3: Nuclear & Particle Physics", "Y3: Classical & Lagrangian Mechanics", "Y3: Physical Optics, Lasers & Photonics",
-    "Y3: Geophysics, Atmospheric & Space Physics", "Y3: Computational & Numerical Physics"
-]
-TEXTBOOKS = {
-    "O-Level": ["Nelkon & Parker — Ordinary Level Physics", "A.F. Abbott — Ordinary Level Physics", "NCDC Uganda O-Level Physics"],
-    "A-Level": ["Nelkon & Parker — Advanced Level Physics", "Muncaster — A-Level Physics", "Tom Duncan — Advanced Physics"],
-    "University": ["Halliday & Resnick — Fundamentals of Physics", "David J. Griffiths — Electrodynamics", "David J. Griffiths — Quantum Mechanics", "Charles Kittel — Solid State Physics", "Herbert Goldstein — Classical Mechanics", "Frederick Reif — Statistical & Thermal Physics", "Boylestad — Electronic Devices & Circuits"]
-}
-KATEX_RULE = "Format ALL math equations strictly in KaTeX using $...$ for inline and $$...$$ for block equations. Never use \\[ or \\( or double backslashes."
+# Session State Initialization (100% Phone-Private Workspace)
+if "private_chat" not in st.session_state:
+    st.session_state.private_chat = []
+if "study_level" not in st.session_state:
+    st.session_state.study_level = "University"
+if "quiz_data" not in st.session_state:
+    st.session_state.quiz_data = None
+if "priv_attached_pdf" not in st.session_state:
+    st.session_state.priv_attached_pdf = ""
+if "priv_attached_eq" not in st.session_state:
+    st.session_state.priv_attached_eq = ""
+if "queued_prompt" not in st.session_state:
+    st.session_state.queued_prompt = ""
 
+
+# ==========================================
+# 3-DASH (☰) SIDEBAR NAVIGATION & TOOLS
+# ==========================================
 with st.sidebar:
-    st.markdown("## ⚛️ Physics Room")
-    page = st.radio("Navigate", ["⚛️ Hello Physicist (Private)", "🌍 Global Chatroom"])
+    st.markdown("## ☰ Physics Room")
+    page = st.radio(
+        "Workspace",
+        ["⚛️ Hello Physicist (Private)", "🌍 Global Physicist Chatroom"],
+        label_visibility="collapsed",
+    )
+
     st.divider()
-    study_lvl = st.selectbox("🎯 Study Level", ["O-Level", "A-Level", "University"])
-    u_course = st.selectbox("🎓 University Courses", UNDERGRAD_COURSES)
-    if st.button("📖 Study Course Notes", use_container_width=True) and client:
-        with st.spinner("Deriving course notes..."):
-            p = f"Write structured undergraduate physics lecture notes on '{u_course}'. {KATEX_RULE} Include core principles, step-by-step derivations, a worked example, and OpenStax / MIT OCW reading links."
-            st.session_state.active_note = to_katex(client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": p}]).choices[0].message.content)
-            st.session_state.note_title = u_course.split(":")[0].strip()
-    tb_lvl = st.selectbox("📚 Textbook Level", ["O-Level", "A-Level", "University"])
-    tb_book = st.selectbox("Textbook & Topic", TEXTBOOKS[tb_lvl])
-    if st.button("📚 Load Textbook Summary", use_container_width=True) and client:
-        with st.spinner("Compiling textbook notes..."):
-            p = f"Summarize key chapters, formulas, derivations, and reading guide from '{tb_book}' for {tb_lvl} physics students. {KATEX_RULE}"
-            st.session_state.active_note = to_katex(client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": p}]).choices[0].message.content)
-            st.session_state.note_title = tb_lvl + "_Textbook_Summary"
-    if st.button("📝 Generate Practice Quiz", use_container_width=True) and client:
-        with st.spinner("Creating KaTeX quiz..."):
-            topic_ref = u_course if study_lvl == "University" else f"{study_lvl} Core Physics"
-            qp = f"Create 1 MCQ for {study_lvl} physics on {topic_ref}. {KATEX_RULE} Format strictly:\nQUESTION: ...\nA) ...\nB) ...\nC) ...\nD) ...\nANSWER: <A/B/C/D>\nEXPLANATION: ..."
-            st.session_state.quiz_raw = to_katex(client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": qp}]).choices[0].message.content)
+
+    # 1. Study Level Selector
+    st.session_state.study_level = st.selectbox(
+        "🎓 Study Level",
+        ["O-Level", "A-Level", "University"],
+        index=["O-Level", "A-Level", "University"].index(st.session_state.study_level),
+    )
+
+    # 2. University Courses (Y1 - Y3)
+    with st.expander("🏛️ University Courses (Y1–Y3)"):
+        for yr, course_list in COURSES.items():
+            st.markdown(f"**{yr}**")
+            for course in course_list:
+                if st.button(course, key=f"btn_{course}", use_container_width=True):
+                    st.session_state.queued_prompt = (
+                        f"Give me a structured revision overview, core equations in KaTeX, and 2 practice problems for **{course}**."
+                    )
+                    st.rerun()
+
+    # 3. Textbooks by Level
+    with st.expander("📚 Textbooks by Level"):
+        selected_books = TEXTBOOKS.get(st.session_state.study_level, [])
+        for book in selected_books:
+            st.markdown(f"- {book}")
+
+    # 4. NEW DASH: UNEB CBC Past Papers (O-Level & A-Level)
+    with st.expander("📜 UNEB CBC Past Papers"):
+        uneb_level = st.radio(
+            "Select UNEB Level",
+            list(UNEB_CBC_PAPERS.keys()),
+            key="uneb_cbc_selector",
+        )
+        uneb_info = UNEB_CBC_PAPERS[uneb_level]
+
+        for p_idx, paper in enumerate(uneb_info["papers"]):
+            st.markdown(f"**{paper['code']}**")
+            st.caption(paper["structure"])
+            if st.button(f"Practice {paper['code'].split('—')[0].strip()} Scenario", key=f"uneb_btn_{uneb_level}_{p_idx}", use_container_width=True):
+                st.session_state.queued_prompt = (
+                    f"Present this UNEB CBC Physics scenario and guide me step-by-step using the UNEB RACE scoring grid "
+                    f"(Relevance, Accuracy, Coherence, Excellence):\n\n{paper['sample_prompt']}"
+                )
+                st.rerun()
+
+        st.markdown("**Free Past Paper Archives:**")
+        for label, url in uneb_info["links"]:
+            st.markdown(f"- [{label}]({url})")
+        st.caption("Tip: Download any PDF above and upload it via ➕ in chat to solve it step-by-step.")
+
+    # 5. Auto-Graded Practice Quiz Generator
+    with st.expander("📝 Practice Quiz Generator"):
+        quiz_topic = st.text_input("Topic", placeholder="e.g., Quantum Wells, Projectile Motion", key="quiz_topic_input")
+        if st.button("Generate 3-Question KaTeX Quiz", use_container_width=True):
+            topic_str = quiz_topic.strip() or f"{st.session_state.study_level} Core Physics"
+            quiz_prompt = (
+                f"Create a 3-question multiple-choice quiz on '{topic_str}' for {st.session_state.study_level} students. "
+                "Format strictly as:\n"
+                "Q1: <question with KaTeX>\nA) ...\nB) ...\nC) ...\nD) ...\nANSWER: <A/B/C/D>\nEXPLANATION: <brief KaTeX solution>\n"
+                "Repeat for Q2 and Q3."
+            )
+            with st.spinner("Generating KaTeX quiz..."):
+                raw_quiz = ask_groq(quiz_prompt, level=st.session_state.study_level)
+            st.session_state.quiz_data = raw_quiz
+            st.rerun()
+
+    # 6. Clear Private Chat
     st.divider()
     if st.button("🗑️ Clear Private Chat", use_container_width=True):
-        st.session_state.private_msgs, st.session_state.active_note, st.session_state.quiz_raw = [], "", ""
+        st.session_state.private_chat = []
+        st.session_state.quiz_data = None
         st.rerun()
 
-if page == "⚛️ Hello Physicist (Private)":
-    st.markdown("# ⚛️ Hello Physicist")
-    st.caption(f"🔒 Private Workspace ({study_lvl}) — Stays strictly on your phone.")
-    if st.session_state.active_note:
-        with st.container(border=True):
-            st.markdown(st.session_state.active_note)
-            d1, d2 = st.columns([2, 1])
-            d1.download_button("⬇️ Download Notes", data=st.session_state.active_note, file_name=f"{st.session_state.note_title}.md", mime="text/markdown", use_container_width=True)
-            if d2.button("Close ✖", use_container_width=True):
-                st.session_state.active_note = ""
-                st.rerun()
-    if st.session_state.quiz_raw:
-        with st.container(border=True):
-            st.subheader("📝 Auto-Graded KaTeX Quiz")
-            parts = st.session_state.quiz_raw.split("ANSWER:")
-            st.markdown(parts[0])
-            ans = st.radio("Your Choice:", ["A", "B", "C", "D"], horizontal=True)
-            q1, q2 = st.columns([2, 1])
-            if q1.button("Check Answer ✅", use_container_width=True) and len(parts) > 1 and parts[1].strip():
-                ans_text = parts[1].strip()
-                correct = ans_text[0].upper()
-                st.success(f"Correct! ({correct})") if ans == correct else st.error(f"Incorrect. Answer is {correct}.")
-                st.info("ANSWER: " + ans_text)
-            if q2.button("Close ✖", use_container_width=True):
-                st.session_state.quiz_raw = ""
-                st.rerun()
-    for m in st.session_state.private_msgs:
-        with st.chat_message(m["role"], avatar="⚛️" if m["role"] == "assistant" else "🧑‍🎓"):
-            st.markdown(to_katex(m["content"]))
-    plus_col, bar_col = st.columns([0.12, 0.88])
-    with plus_col.popover("➕", use_container_width=True):
-        up_pdf = st.file_uploader("📄 Upload PDF", type=["pdf"], key="priv_pdf")
-        up_img = st.file_uploader("🖼️ Upload Photo", type=["png", "jpg", "jpeg"], key="priv_img")
-        eq_hint = st.text_input("🔣 KaTeX Formula", placeholder=r"e.g., E = mc^2", key="priv_eq")
-    user_q = bar_col.chat_input(f"Ask a private {study_lvl} physics question...")
-    if user_q:
-        extra = (f"\n\n[PDF]:\n{extract_pdf(up_pdf)}" if up_pdf else "") + (f"\n\n[Image: {up_img.name}]" if up_img else "") + (f"\n\n$${eq_hint.strip()}$$" if eq_hint.strip() else "")
-        full_q = to_katex(user_q + extra)
-        st.session_state.private_msgs.append({"role": "user", "content": full_q})
-        with st.chat_message("user", avatar="🧑‍🎓"):
-            st.markdown(full_q)
-            if up_img: st.image(up_img, width=220)
-        if client:
-            with st.chat_message("assistant", avatar="⚛️"):
-                with st.spinner("Deriving KaTeX solution..."):
-                    msgs = [{"role": "system", "content": f"Expert {study_lvl} physics tutor. {KATEX_RULE}"}] + st.session_state.private_msgs[-6:]
-                    ans = to_katex(client.chat.completions.create(model="openai/gpt-oss-120b", messages=msgs).choices[0].message.content)
-                    st.markdown(ans)
-                    st.session_state.private_msgs.append({"role": "assistant", "content": ans})
+
+# ==========================================
+# PAGE ROUTING
+# ==========================================
+if page == "🌍 Global Physicist Chatroom":
+    render_chat_room(ask_groq)
+
 else:
-    st.markdown("# 🌍 Global Physicist Chatroom")
-    st.caption("Collaborative peer room with on-demand KaTeX AI Tutor verification.")
-    if st.session_state.reg_step < 4:
+    # PAGE 1: ⚛️ Hello Physicist (100% Phone-Private Workspace)
+    st.markdown("## ⚛️ Hello Physicist")
+    st.caption(f"100% Private Session Workspace · Level: **{st.session_state.study_level}** · All math rendered in KaTeX")
+
+    # Download Private Notes as .md
+    if st.session_state.private_chat:
+        md_lines = [f"# Physics Room Study Notes ({st.session_state.study_level})\n"]
+        for entry in st.session_state.private_chat:
+            role_label = "Physicist" if entry["role"] == "user" else "Physics Room AI"
+            md_lines.append(f"### {role_label}\n{entry['content']}\n")
+        st.download_button(
+            label="📥 Download Offline Notes (.md)",
+            data="\n".join(md_lines),
+            file_name="physics_room_notes.md",
+            mime="text/markdown",
+        )
+
+    # Display Auto-Graded KaTeX Quiz if generated
+    if st.session_state.quiz_data:
         with st.container(border=True):
-            st.subheader(f"🪪 Registration — Step {st.session_state.reg_step} of 3")
-            st.progress(st.session_state.reg_step / 3)
-            if st.session_state.reg_step == 1:
+            st.markdown("### 📝 Auto-Graded KaTeX Practice Quiz")
+            blocks = [b.strip() for b in st.session_state.quiz_data.split("Q") if b.strip()]
+            user_answers = {}
+            parsed_questions = []
+
+            for blk in blocks:
+                lines = [l.strip() for l in blk.splitlines() if l.strip()]
+                if len(lines) >= 6:
+                    q_text = "Q" + lines[0]
+                    options = [l for l in lines[1:5] if l[:2] in ("A)", "B)", "C)", "D)")]
+                    ans_line = next((l for l in lines if l.startswith("ANSWER:")), "ANSWER: A")
+                    exp_line = next((l for l in lines if l.startswith("EXPLANATION:")), "")
+                    correct_letter = ans_line.replace("ANSWER:", "").strip()[:1]
+                    parsed_questions.append((q_text, options, correct_letter, exp_line))
+
+            if parsed_questions:
+                for idx, (q_text, options, correct_letter, exp_line) in enumerate(parsed_questions):
+                    st.markdown(to_katex(q_text))
+                    choice = st.radio(
