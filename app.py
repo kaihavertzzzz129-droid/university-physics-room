@@ -21,7 +21,6 @@ from physics_data import (
     build_cbc_scenario,
     grade_cbc_response,
 )
-
 # ---------------------------------------------------------
 # 1. PAGE CONFIG & PURE-BLACK OLED THEME (#000000)
 # ---------------------------------------------------------
