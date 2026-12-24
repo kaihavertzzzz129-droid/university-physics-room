@@ -1,0 +1,22 @@
+{
+  "name": "Physics Room — AI Physics Tutor",
+  "short_name": "Physics Room",
+  "description": "Global AI-powered physics tutor and study hub for O-Level, A-Level, and University students.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "https://zobj.net",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://zobj.net",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
