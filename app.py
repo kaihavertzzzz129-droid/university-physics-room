@@ -30,10 +30,12 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
-    [data-testid="stSidebar"], [data-testid="stBottom"], .stApp {
+    .stApp, [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
         background-color: #000000 !important;
         color: #FFFFFF !important;
+    }
+    [data-testid="stHeader"] {
+        background-color: rgba(0, 0, 0, 0.85) !important;
     }
     [data-testid="stSidebar"] {
         border-right: 1px solid #222222 !important;
@@ -45,13 +47,13 @@ st.markdown(
         border: 1px solid #333333 !important;
         border-radius: 10px !important;
     }
-    .stButton > button, .stDownloadButton > button {
+    .stButton > button, .stDownloadButton > button, .stLinkButton > a {
         background-color: #111111 !important;
         color: #FFFFFF !important;
         border: 1px solid #333333 !important;
         border-radius: 8px !important;
     }
-    .stButton > button:hover, .stDownloadButton > button:hover {
+    .stButton > button:hover, .stDownloadButton > button:hover, .stLinkButton > a:hover {
         border-color: #00E5FF !important;
         color: #00E5FF !important;
     }
@@ -114,7 +116,10 @@ if "attached_image_b64" not in st.session_state:
     st.session_state.attached_image_b64 = None
 if "attached_name" not in st.session_state:
     st.session_state.attached_name = ""
-
+if "cbc_scenario" not in st.session_state:
+    st.session_state.cbc_scenario = ""
+if "cbc_grade_feedback" not in st.session_state:
+    st.session_state.cbc_grade_feedback = ""
 
 def ask_groq_physics(prompt_text: str, image_b64: str = None) -> str:
     if not client:
@@ -164,7 +169,6 @@ def ask_groq_physics(prompt_text: str, image_b64: str = None) -> str:
     except Exception as e:
         return f"⚠️ AI Error: `{e}`"
 
-
 def generate_practice_quiz(level: str, topic: str):
     if not client:
         st.error("Missing `GROQ_API_KEY` in Streamlit Secrets.")
@@ -211,77 +215,44 @@ def generate_practice_quiz(level: str, topic: str):
     except Exception as e:
         st.error(f"Quiz generation failed: {e}")
 
-
-# --- SIDEBAR (☰ MENU) ---
-with st.sidebar:
-    st.markdown("## ⚛️ Physics Room")
-    page_choice = st.radio(
-        "Workspace",
-        ["⚛️ Hello Physicist (Private)", "🌍 Global Physicist Chatroom"],
-        label_visibility="collapsed",
+def generate_cbc_scenario(level: str, topic: str) -> str:
+    if not client:
+        return "⚠️ Missing `GROQ_API_KEY` in Streamlit Secrets."
+    prompt = (
+        f"Create ONE authentic Ugandan UNEB Competency-Based Curriculum (CBC) physics scenario item for {level} "
+        f"focusing on '{topic}'. Set it in a realistic Ugandan community context (e.g., school solar system, borehole, "
+        "lake transport, clinic, or electrical wiring) with concrete numerical values and a clear '**Task:**' asking the "
+        "student to solve and advise on the problem.\n"
+        "KATEX FORMATTING RULES (STRICT):\n"
+        "- Format ALL quantities, units, and equations in valid KaTeX using single-dollar $...$ for inline math "
+        "and double-dollar $$...$$ for display equations.\n"
+        "- Use curly braces for text units with single backslashes, e.g., $24\\,\\text{V}$, $12\\,\\text{W}$, "
+        "$85\\%$, $5.2\\,\\text{hours}$, $9.8\\,\\text{m s}^{-2}$.\n"
+        "- NEVER write raw words like \\text(V) or double backslashes \\\\text.\n"
+        "- Do NOT include the solution yet."
     )
-    st.divider()
-
-    st.session_state.study_level = st.selectbox(
-        "🎓 Study Level",
-        [
-            "O-Level (UCE Physics 535)",
-            "A-Level (UACE Physics P510)",
-            "University (BSc Physics)",
-        ],
-        index=2,
-    )
-
-    if "University" in st.session_state.study_level:
-        st.session_state.active_course = st.selectbox(
-            "📚 University Course (Y1–Y3)",
-            ["General Physics (All Topics)"] + list(COURSES.keys()),
+    try:
+        res = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.4,
+            max_tokens=900,
         )
-        if st.session_state.active_course in COURSES:
-            st.caption(COURSES[st.session_state.active_course])
-    else:
-        st.session_state.active_course = st.session_state.study_level
+        return to_katex(res.choices[0].message.content or "")
+    except Exception as e:
+        return f"⚠️ Scenario Error: `{e}`"
 
-    st.divider()
-
-    with st.expander("📥 Syllabus Notes (.md) & Preview"):
-        note_level = st.selectbox("Select Notes Level", list(LEVEL_NOTES.keys()), key="note_lvl")
-        note_content = LEVEL_NOTES[note_level]
-        st.download_button(
-            label=f"⬇️ Download {note_level} Notes (.md)",
-            data=note_content,
-            file_name=f"{note_level.lower().replace(' ', '_')}_notes.md",
-            mime="text/markdown",
-            use_container_width=True,
-        )
-        if st.checkbox("👁️ Preview Notes In-App", key="preview_notes_chk"):
-            st.markdown(to_katex(note_content))
-
-    with st.expander("📖 Recommended Textbooks"):
-        for tb in TEXTBOOKS.get(st.session_state.study_level, []):
-            st.markdown(f"- {tb}")
-
-    with st.expander("🇺🇬 UNEB CBC Past Papers & RACE"):
-        for paper_code, details in UNEB_CBC_PAPERS.items():
-            st.markdown(f"**{paper_code}**")
-            st.caption(details)
-
-    with st.expander("📝 Auto-Graded Practice Quiz"):
-        quiz_topic = st.text_input("Quiz Topic", value="Mechanics & Electromagnetism")
-        if st.button("⚡ Generate 3-Question Quiz", use_container_width=True):
-            with st.spinner("Building KaTeX quiz..."):
-                generate_practice_quiz(st.session_state.study_level, quiz_topic)
-
-    st.divider()
-    if st.session_state.private_messages:
-        md_export = "\n\n".join(
-            [f"### {m['role'].upper()}\n{m['content']}" for m in st.session_state.private_messages]
-        )
-        st.download_button(
-            "💾 Export Private Chat (.md)",
-            data=md_export,
-            file_name="physics_room_session.md",
-            mime="text/markdown",
-            use_container_width=True,
-        )
-
+def grade_cbc_race(level: str, scenario: str, student_answer: str) -> str:
+    if not client:
+        return "⚠️ Missing `GROQ_API_KEY` in Streamlit Secrets."
+    prompt = (
+        f"You are a senior UNEB Physics examiner grading a {level} CBC scenario response.\n\n"
+        f"SCENARIO:\n{scenario}\n\n"
+        f"STUDENT RESPONSE:\n{student_answer}\n\n"
+        "Grade the student strictly out of 10 marks using the UNEB RACE rubric:\n"
+        "- **R — Reason (2 marks):** Correct physics principle/law identified.\n"
+        "- **A — Application (2 marks):** Principle linked to the real-world scenario.\n"
+        "- **C — Calculation (4 marks):** Correct formula, substitution, arithmetic, and SI units.\n"
+        "- **E — Evaluation (2 marks):** Practical decision, safety advice, or recommendation.\n\n"
+        "KATEX FORMATTING RULES:\n"
+        "- Render ALL formulas, numbers with units, and equations in valid KaTeX using $...$ for inline math "
