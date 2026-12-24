@@ -1,27 +1,32 @@
 import os
+import base64
+import sqlite3
 import streamlit as st
-from groq import Groq
 import sympy as sp
+from pypdf import PdfReader
 
+from chat_room import render_chat_room
 from physics_data import (
+    DB_PATH,
+    LEVEL_NOTES,
+    TEXTBOOKS,
+    SI_CONSTANTS,
+    FORMULA_BANK,
     init_db,
     to_katex,
     compress_image,
-    extract_pdf_text,
     plot_physics_function,
     plot_uneb_practical,
     run_groq_tutor,
     build_cbc_scenario,
     grade_cbc_response,
-    COURSES,
-    TEXTBOOKS,
-    LEVEL_NOTES,
-    UNEB_CBC_PAPERS,
 )
-from chat_room import render_global_chatroom
 
+# ---------------------------------------------------------
+# 1. PAGE CONFIG & PURE-BLACK OLED THEME (#000000)
+# ---------------------------------------------------------
 st.set_page_config(
-    page_title="Physics Room | Global AI Physics Tutor",
+    page_title="Physics Room | AI Physics Tutor & Study Hub",
     page_icon="⚛️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -30,253 +35,244 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .stApp, [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
+    .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
         background-color: #000000 !important;
         color: #FFFFFF !important;
     }
-    [data-testid="stHeader"] {
-        background-color: rgba(0, 0, 0, 0.85) !important;
-    }
     [data-testid="stSidebar"] {
+        background-color: #080808 !important;
         border-right: 1px solid #222222 !important;
     }
-    .stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"],
-    [data-testid="stChatInput"] textarea {
-        background-color: #0D0D0D !important;
+    .stMarkdown, .stText, p, li, label, h1, h2, h3, h4 {
+        color: #FFFFFF !important;
+    }
+    .stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"] {
+        background-color: #111111 !important;
         color: #FFFFFF !important;
         border: 1px solid #333333 !important;
-        border-radius: 10px !important;
     }
-    .stButton > button, .stDownloadButton > button, .stLinkButton > a {
-        background-color: #111111 !important;
+    .stButton button, [data-testid="stPopover"] button {
+        background-color: #141414 !important;
         color: #FFFFFF !important;
         border: 1px solid #333333 !important;
         border-radius: 8px !important;
     }
-    .stButton > button:hover, .stDownloadButton > button:hover, .stLinkButton > a:hover {
+    .stButton button:hover, [data-testid="stPopover"] button:hover {
         border-color: #00E5FF !important;
         color: #00E5FF !important;
     }
-    .katex, .katex-display {
-        color: #FFFFFF !important;
-        overflow-x: auto;
-    }
-    .hero-box {
-        background: #080808;
-        border: 1px solid #222222;
-        border-radius: 14px;
-        padding: 18px 22px;
-        margin-bottom: 14px;
-    }
-    .hero-title {
-        font-size: 1.65rem;
-        font-weight: 800;
-        color: #FFFFFF;
-        margin: 0 0 4px 0;
-    }
-    .hero-sub {
-        color: #BBBBBB;
-        font-size: 0.95rem;
-        margin: 0;
+    [data-testid="stChatMessage"] {
+        background-color: #0A0A0A !important;
+        border: 1px solid #1E1E1E !important;
+        border-radius: 12px !important;
+        padding: 12px !important;
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
+# ---------------------------------------------------------
+# 2. INITIALIZE DATABASE & SESSION STATE
+# ---------------------------------------------------------
 init_db()
 
-api_key = None
-try:
-    api_key = st.secrets.get("GROQ_API_KEY")
-except Exception:
-    api_key = None
-if not api_key:
-    api_key = os.environ.get("GROQ_API_KEY")
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+if "student_name" not in st.session_state:
+    st.session_state.student_name = "Physicist"
+if "student_tag" not in st.session_state:
+    st.session_state.student_tag = "Global"
+if "avatar_b64" not in st.session_state:
+    st.session_state.avatar_b64 = ""
+if "study_level" not in st.session_state:
+    st.session_state.study_level = "A-Level (UACE P510)"
+if "cbc_scenario" not in st.session_state:
+    st.session_state.cbc_scenario = ""
+if "cbc_feedback" not in st.session_state:
+    st.session_state.cbc_feedback = ""
 
-client = Groq(api_key=api_key) if api_key else None
-
-for key, val in [
-    ("private_messages", []),
-    ("study_level", "University (BSc Physics)"),
-    ("active_course", "General Physics (All Topics)"),
-    ("attached_text", ""),
-    ("attached_image_b64", None),
-    ("attached_name", ""),
-    ("cbc_scenario", ""),
-    ("cbc_grade_feedback", ""),
-]:
-    if key not in st.session_state:
-        st.session_state[key] = val
-
+# ---------------------------------------------------------
+# 3. SIDEBAR (>> NAVIGATION & PROFILE)
+# ---------------------------------------------------------
 with st.sidebar:
-    st.markdown("## ⚛️ Physics Room")
-    page_choice = st.radio(
+    st.title("⚛️ Physics Room")
+    workspace = st.radio(
         "Workspace",
         [
             "⚛️ Hello Physicist (Private)",
             "📚 Notes, Textbooks & UNEB",
             "🌍 Global Physicist Chatroom",
         ],
-        label_visibility="collapsed",
+        key="workspace_nav",
     )
-    st.divider()
-    st.session_state.study_level = st.selectbox(
-        "🎓 Study Level",
-        [
-            "O-Level (UCE Physics 535)",
-            "A-Level (UACE Physics P510)",
-            "University (BSc Physics)",
-        ],
-        index=2,
-    )
-    if "University" in st.session_state.study_level:
-        st.session_state.active_course = st.selectbox(
-            "📚 University Course (Y1–Y3)",
-            ["General Physics (All Topics)"] + list(COURSES.keys()),
-        )
-        if st.session_state.active_course in COURSES:
-            st.caption(COURSES[st.session_state.active_course])
-    else:
-        st.session_state.active_course = st.session_state.study_level
 
     st.divider()
+    st.subheader("🎓 Study Level")
+    st.session_state.study_level = st.selectbox(
+        "Curriculum Level",
+        [
+            "O-Level (UCE 535)",
+            "A-Level (UACE P510)",
+            "University (BSc Physics Y1–Y3)",
+        ],
+        index=[
+            "O-Level (UCE 535)",
+            "A-Level (UACE P510)",
+            "University (BSc Physics Y1–Y3)",
+        ].index(st.session_state.study_level),
+        key="sidebar_level_select",
+    )
+
+    st.divider()
+    st.subheader("👤 Physicist Profile")
+    st.session_state.student_name = st.text_input(
+        "Display Name",
+        value=st.session_state.student_name,
+        max_chars=30,
+        key="sidebar_name_input",
+    ).strip() or "Physicist"
+
+    st.session_state.student_tag = st.text_input(
+        "University / School / Country",
+        value=st.session_state.student_tag,
+        max_chars=40,
+        key="sidebar_tag_input",
+    ).strip() or "Global"
+
+    avatar_file = st.file_uploader(
+        "Profile Picture (JPG/PNG)",
+        type=["jpg", "jpeg", "png", "webp"],
+        key="sidebar_avatar_upload",
+    )
+    if avatar_file is not None:
+        st.session_state.avatar_b64 = compress_image(avatar_file.read(), size=(96, 96))
+
+    if st.session_state.avatar_b64:
+        st.image(
+            base64.b64decode(st.session_state.avatar_b64),
+            width=72,
+            caption=f"{st.session_state.student_name} • {st.session_state.student_tag}",
+        )
+
     if st.button("🗑️ Clear Private Chat", use_container_width=True):
-        st.session_state.private_messages = []
-        st.session_state.attached_text = ""
-        st.session_state.attached_image_b64 = None
-        st.session_state.attached_name = ""
+        st.session_state.messages = []
         st.rerun()
 
-if page_choice == "🌍 Global Physicist Chatroom":
-    render_global_chatroom(client)
-
-elif page_choice == "📚 Notes, Textbooks & UNEB":
+# ---------------------------------------------------------
+# 4. WORKSPACE 1: PRIVATE AI PHYSICS TUTOR
+# ---------------------------------------------------------
+if workspace == "⚛️ Hello Physicist (Private)":
     st.markdown(
-        f"""
-        <div class="hero-box">
-            <div class="hero-title">📚 Syllabus Notes, Textbooks &amp; UNEB CBC</div>
-            <p class="hero-sub">Active Level: <b>{st.session_state.study_level}</b> • Switch level in <b>&gt;&gt;</b> menu</p>
-        </div>
-        """,
+        f"### ⚛️ Hello, {st.session_state.student_name} "
+        f"<span style='font-size:0.85rem;color:#00E5FF;'>({st.session_state.study_level})</span>",
         unsafe_allow_html=True,
     )
 
-    tab_notes, tab_books, tab_uneb = st.tabs(
-        ["📥 Topic Notes & Examples", "📖 Open Textbooks", "🇺🇬 UNEB CBC & RACE Grader"]
-    )
-
-    with tab_notes:
-        level_keys = list(LEVEL_NOTES.keys())
-        default_idx = (
-            level_keys.index(st.session_state.study_level)
-            if st.session_state.study_level in level_keys
-            else 2
-        )
-        selected_lvl = st.selectbox("Choose Level Notes", level_keys, index=default_idx)
-        notes_md = LEVEL_NOTES[selected_lvl]
-        st.download_button(
-            label=f"⬇️ Download {selected_lvl} Notes (.md)",
-            data=notes_md,
-            file_name="physics_notes.md",
-            mime="text/markdown",
-            use_container_width=True,
-        )
-        st.divider()
-        st.markdown(to_katex(notes_md))
-
-    with tab_books:
-        for title, url in TEXTBOOKS.get(st.session_state.study_level, []):
-            with st.container(border=True):
-                st.markdown(f"**{title}**")
-                st.link_button("📖 Open Textbook in Browser", url, use_container_width=True)
-
-    with tab_uneb:
-        sc_col1, sc_col2 = st.columns([3, 2])
-        cbc_topic = sc_col1.text_input("Scenario Topic", value="Domestic Electricity, Solar Power & Safety")
-        if sc_col2.button("🎯 Generate New Scenario", use_container_width=True):
-            with st.spinner("Creating UNEB CBC scenario..."):
-                st.session_state.cbc_scenario = build_cbc_scenario(
-                    client, st.session_state.study_level, cbc_topic
-                )
-                st.session_state.cbc_grade_feedback = ""
-
-        if st.session_state.cbc_scenario:
-            with st.container(border=True):
-                st.markdown(to_katex(st.session_state.cbc_scenario))
-
-            student_resp = st.text_area(
-                "Write your RACE response (Reason, Application, Calculation, Evaluation):",
-                height=160,
-            )
-            if st.button("✅ Grade My Response (Out of 10)", type="primary", use_container_width=True):
-                if student_resp.strip():
-                    with st.spinner("Grading with UNEB RACE rubric..."):
-                        st.session_state.cbc_grade_feedback = grade_cbc_response(
-                            client,
-                            st.session_state.study_level,
-                            st.session_state.cbc_scenario,
-                            student_resp,
-                        )
-                else:
-                    st.warning("Write your attempt first.")
-
-            if st.session_state.cbc_grade_feedback:
-                with st.container(border=True):
-                    st.markdown(to_katex(st.session_state.cbc_grade_feedback))
-
-        st.divider()
-        for paper_code, details in UNEB_CBC_PAPERS.items():
-            with st.container(border=True):
-                st.markdown(f"**{paper_code}**")
-                st.markdown(to_katex(details))
-
-else:
-    st.markdown(
-        f"""
-        <div class="hero-box">
-            <div class="hero-title">⚛️ Hello Physicist</div>
-            <p class="hero-sub">100% Phone-Private AI Workspace • <b>{st.session_state.study_level}</b> • Tap <b>&gt;&gt;</b> top-left for Notes &amp; UNEB</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    for msg in st.session_state.private_messages:
+    # Render chat history
+    for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
+            st.markdown(to_katex(msg["content"]))
 
-    tool_col, hint_col = st.columns([1, 5])
-    with tool_col:
-        with st.popover("➕ Tools", use_container_width=True):
-            tab_file, tab_sympy, tab_plot = st.tabs(["📎 File / Image", "🧮 SymPy", "📈 Plotter"])
+    # Compact Tools Popover above/near input
+    with st.popover("➕ Tools (Attachments, SymPy, Graphs & Constants)"):
+        tab_attach, tab_sympy, tab_graph, tab_uneb, tab_drawer = st.tabs(
+            [
+                "📎 PDF / Image",
+                "🧮 SymPy CAS",
+                "📈 Plotter",
+                "📊 UNEB Graph",
+                "📐 Constants & Formulas",
+            ]
+        )
 
-            with tab_file:
-                uploaded = st.file_uploader("Upload PDF or Photo", type=["pdf", "png", "jpg", "jpeg", "webp"])
-                if uploaded is not None:
-                    if uploaded.type == "application/pdf":
-                        st.session_state.attached_text = extract_pdf_text(uploaded)
-                        st.session_state.attached_image_b64 = None
-                        st.session_state.attached_name = uploaded.name
-                        st.success("PDF loaded.")
+        # --- TAB A: PDF & VISION IMAGE ATTACHMENTS ---
+        with tab_attach:
+            uploaded_pdf = st.file_uploader(
+                "Attach Physics Notes / Past Paper (PDF)",
+                type=["pdf"],
+                key="tutor_pdf_upload",
+            )
+            uploaded_img = st.file_uploader(
+                "Attach Diagram / Handwritten Problem (Image)",
+                type=["png", "jpg", "jpeg", "webp"],
+                key="tutor_img_upload",
+            )
+            if uploaded_pdf:
+                st.success(f"PDF attached: {uploaded_pdf.name}")
+            if uploaded_img:
+                st.image(uploaded_img, width=220, caption="Attached problem image")
+
+        # --- TAB B: SYMPY SYMBOLIC CALCULATOR ---
+        with tab_sympy:
+            sym_expr_str = st.text_input(
+                "Expression or Equation (in terms of x)",
+                value="x**2 - 5*x + 6",
+                key="sympy_expr_input",
+            )
+            sym_action = st.selectbox(
+                "Operation",
+                [
+                    "Solve for x",
+                    "Differentiate (d/dx)",
+                    "Integrate (∫ dx)",
+                    "Simplify",
+                ],
+                key="sympy_action_select",
+            )
+            if st.button("Compute with SymPy", key="sympy_run_btn"):
+                try:
+                    x = sp.Symbol("x")
+                    if "=" in sym_expr_str:
+                        lhs, rhs = sym_expr_str.split("=", 1)
+                        expr = sp.sympify(lhs) - sp.sympify(rhs)
                     else:
-                        st.session_state.attached_image_b64 = compress_image(uploaded, max_size=1024)
-                        st.session_state.attached_text = "Solve the physics problem in this image."
-                        st.session_state.attached_name = uploaded.name
-                        st.image(uploaded, width=200)
+                        expr = sp.sympify(sym_expr_str)
 
-            with tab_sympy:
-                sym_expr = st.text_input("Expression or Equation", placeholder="x**2 - 5*x + 6 = 0")
-                sym_action = st.selectbox("Action", ["Solve for x", "Differentiate", "Integrate", "Simplify"])
-                if st.button("Run SymPy", use_container_width=True):
-                    if not sym_expr.strip():
-                        st.warning("Enter an expression first.")
+                    if sym_action == "Solve for x":
+                        sol = sp.solve(expr, x)
+                        st.latex(r"x = " + sp.latex(sol))
+                    elif sym_action == "Differentiate (d/dx)":
+                        deriv = sp.diff(expr, x)
+                        st.latex(r"\frac{d}{dx} = " + sp.latex(deriv))
+                    elif sym_action == "Integrate (∫ dx)":
+                        integ = sp.integrate(expr, x)
+                        st.latex(r"\int dx = " + sp.latex(integ) + " + C")
                     else:
-                        try:
-                            x = sp.Symbol("x")
-                            expr = (
-                                sp.Eq(sp.sympify(sym_expr.split("=")[0]), sp.sympify(sym_expr.split("=")[1]))
-                                if "=" in sym_expr
-                                else sp.sympify(sym_expr)
-                            )
-                            if sym_action == "Solve for x":
+                        simp = sp.simplify(expr)
+                        st.latex(sp.latex(simp))
+                except Exception as exc:
+                    st.error(f"SymPy syntax error: {exc}")
+
+        # --- TAB C: DARK-MODE FUNCTION PLOTTER ---
+        with tab_graph:
+            func_str = st.text_input(
+                "Function f(x)",
+                value="sin(x) * exp(-0.2*x)",
+                key="plot_func_input",
+            )
+            col_xmin, col_xmax = st.columns(2)
+            with col_xmin:
+                x_min = st.number_input("x min", value=0.0, key="plot_xmin")
+            with col_xmax:
+                x_max = st.number_input("x max", value=15.0, key="plot_xmax")
+            if st.button("Plot Function", key="plot_func_btn"):
+                try:
+                    fig = plot_physics_function(func_str, x_min, x_max)
+                    st.pyplot(fig)
+                except Exception as exc:
+                    st.error(f"Plot error: {exc}")
+
+        # --- TAB D: UNEB PRACTICAL GRAPH HELPER ---
+        with tab_uneb:
+            st.caption("Enter comma-separated experimental values for UNEB 535/2 or P510/3.")
+            x_vals_str = st.text_input("X values", value="1, 2, 3, 4, 5", key="uneb_x_vals")
+            y_vals_str = st.text_input("Y values", value="2.1, 3.9, 6.2, 8.0, 10.1", key="uneb_y_vals")
+            col_xl, col_yl = st.columns(2)
+            with col_xl:
+                x_label = st.text_input("X Axis Label", value="Length l (m)", key="uneb_xlabel")
+            with col_yl:
+                y_label = st.text_input("Y Axis Label", value="Period Squared T² (s²)", key="uneb_ylabel")
+            if st.button("Generate Line of Best Fit", key="uneb_plot_btn"):
+                try:
+                    xs = [float(v.strip()) for v in x_vals_str.split(",") if v.strip()]
