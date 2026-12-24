@@ -278,3 +278,200 @@ if workspace == "⚛️ Hello Physicist (Private)":
                 try:
                     xs = [float(v.strip()) for v in x_vals_str.split(",") if v.strip()]
                     ys = [float(v.strip()) for v in y_vals_str.split(",") if v.strip()]
+                    fig, slope, intercept, r2 = plot_uneb_practical(xs, ys, x_label, y_label)
+                    st.pyplot(fig)
+                    st.latex("y = " + str(round(slope, 4)) + "x + (" + str(round(intercept, 4)) + "), R^2 = " + str(round(r2, 4)))
+                except Exception as exc:
+                    st.error(f"Graph data error: {exc}")
+
+        # --- TAB E: SEARCHABLE SI CONSTANTS & FORMULA QUICK-DRAWER ---
+        with tab_drawer:
+            drawer_mode = st.radio(
+                "Lookup Type",
+                ["SI Constants", "Formula Sheet"],
+                horizontal=True,
+                key="drawer_mode_radio",
+            )
+            q_lookup = (
+                st.text_input(
+                    "Search constant, symbol, or topic",
+                    placeholder="e.g. Planck, g, SHM, lens, Maxwell...",
+                    key="drawer_search_input",
+                )
+                .strip()
+                .lower()
+            )
+
+            if drawer_mode == "SI Constants":
+                matches = [
+                    c
+                    for c in SI_CONSTANTS
+                    if not q_lookup
+                    or q_lookup in c["name"].lower()
+                    or q_lookup in c["symbol"].lower()
+                    or q_lookup in c["level"].lower()
+                ]
+                if not matches:
+                    st.caption("No matching SI constant found.")
+                for item in matches[:8]:
+                    st.markdown(f"**{item['name']}** (`{item['symbol']}`) — *{item['level']}*")
+                    st.latex(item["latex"])
+                    st.code(f"{item['symbol']} = {item['value']} {item['unit']}", language="text")
+            else:
+                f_matches = [
+                    f
+                    for f in FORMULA_BANK
+                    if not q_lookup
+                    or q_lookup in f["topic"].lower()
+                    or q_lookup in f["title"].lower()
+                    or q_lookup in f["level"].lower()
+                ]
+                if not f_matches:
+                    st.caption("No matching formula found.")
+                for item in f_matches[:8]:
+                    st.markdown(f"**{item['title']}** ({item['topic']} • *{item['level']}*)")
+                    st.latex(item["latex"])
+                    st.code(item["latex"], language="latex")
+
+    prompt = st.chat_input("Ask any physics question, derivation, or numerical problem...")
+    if prompt:
+        pdf_context = ""
+        if uploaded_pdf is not None:
+            try:
+                reader = PdfReader(uploaded_pdf)
+                extracted = []
+                for page in reader.pages[:6]:
+                    extracted.append(page.extract_text() or "")
+                pdf_context = "\n".join(extracted)[:6000]
+            except Exception as exc:
+                st.warning(f"Could not read PDF text: {exc}")
+
+        img_b64 = ""
+        if uploaded_img is not None:
+            img_b64 = compress_image(uploaded_img.getvalue(), size=(800, 800))
+
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(to_katex(prompt))
+
+        with st.chat_message("assistant"):
+            with st.spinner("Solving step by step..."):
+                reply = run_groq_tutor(
+                    prompt=prompt,
+                    level=st.session_state.study_level,
+                    history=st.session_state.messages[:-1],
+                    pdf_text=pdf_context,
+                    image_b64=img_b64,
+                )
+                formatted_reply = to_katex(reply)
+                st.markdown(formatted_reply)
+                st.session_state.messages.append(
+                    {"role": "assistant", "content": formatted_reply}
+                )
+
+# ---------------------------------------------------------
+# 5. WORKSPACE 2: NOTES, TEXTBOOKS & UNEB CBC LAB
+# ---------------------------------------------------------
+elif workspace == "📚 Notes, Textbooks & UNEB":
+    st.title("📚 Notes, Textbooks & UNEB CBC Lab")
+    tab_notes, tab_books, tab_cbc = st.tabs(
+        ["📖 Syllabus Notes", "🏛️ Open Textbooks", "🇺🇬 UNEB CBC & RACE Grader"]
+    )
+
+    with tab_notes:
+        level_choice = st.selectbox(
+            "Select Syllabus Level",
+            list(LEVEL_NOTES.keys()),
+            key="notes_level_select",
+        )
+        search_note = (
+            st.text_input(
+                "Search topic or keyword",
+                placeholder="e.g. Mechanics, Electromagnetism, Quantum, Waves...",
+                key="notes_search_input",
+            )
+            .strip()
+            .lower()
+        )
+
+        topics_dict = LEVEL_NOTES.get(level_choice, {})
+        for topic_title, topic_body in topics_dict.items():
+            if (
+                search_note
+                and search_note not in topic_title.lower()
+                and search_note not in topic_body.lower()
+            ):
+                continue
+            with st.expander(f"📘 {topic_title}", expanded=False):
+                rendered_note = to_katex(topic_body)
+                st.markdown(rendered_note)
+                safe_fname = "".join(
+                    ch if ch.isalnum() else "_" for ch in topic_title.lower()
+                )
+                st.download_button(
+                    label=f"⬇️ Download {topic_title} (.md)",
+                    data=rendered_note,
+                    file_name=f"{safe_fname}.md",
+                    mime="text/markdown",
+                    key=f"dl_{level_choice}_{safe_fname}",
+                )
+
+    with tab_books:
+        st.subheader("Verified Open-Access Physics Textbooks & Curriculum Guides")
+        for book in TEXTBOOKS:
+            book_title = book.get("title", "Physics Reference")
+            book_url = book.get("url", "#")
+            book_level = book.get("level", "")
+            book_author = book.get("author", "")
+            st.markdown(f"- [{book_title}]({book_url}) — {book_level} ({book_author})")
+
+    with tab_cbc:
+        st.subheader("🇺🇬 UNEB Competency-Based Curriculum (CBC) Scenario & RACE Self-Grader")
+        cbc_topic = st.text_input(
+            "Enter Physics Topic for UNEB Scenario",
+            value="Heat Transfer & Specific Heat Capacity",
+            key="cbc_topic_input",
+        )
+        if st.button("🎲 Generate New UNEB CBC Scenario", key="cbc_gen_btn"):
+            with st.spinner("Building UNEB CBC real-world scenario..."):
+                st.session_state.cbc_scenario = to_katex(
+                    build_cbc_scenario(cbc_topic, st.session_state.study_level)
+                )
+                st.session_state.cbc_feedback = ""
+
+        if st.session_state.cbc_scenario:
+            st.info(st.session_state.cbc_scenario)
+            student_ans = st.text_area(
+                "Write your RACE response (Reason, Application, Calculation, Evaluation):",
+                height=160,
+                key="cbc_student_answer",
+            )
+            if st.button("✅ Grade My Response (Out of 10)", key="cbc_grade_btn"):
+                if not student_ans.strip():
+                    st.warning("Write your solution above before grading.")
+                else:
+                    with st.spinner("Scoring across Reason, Application, Calculation & Evaluation..."):
+                        st.session_state.cbc_feedback = to_katex(
+                            grade_cbc_response(
+                                st.session_state.cbc_scenario,
+                                student_ans,
+                                st.session_state.study_level,
+                            )
+                        )
+
+        if st.session_state.cbc_feedback:
+            st.markdown("### 📝 RACE Assessment Feedback")
+            st.markdown(st.session_state.cbc_feedback)
+
+# ---------------------------------------------------------
+# 6. WORKSPACE 3: GLOBAL PHYSICIST CHATROOM
+# ---------------------------------------------------------
+else:
+    try:
+        render_chat_room(
+            student_name=st.session_state.student_name,
+            student_tag=st.session_state.student_tag,
+            avatar_b64=st.session_state.avatar_b64,
+        )
+    except TypeError:
+        render_chat_room()
