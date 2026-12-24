@@ -1,179 +1,160 @@
+import html
+import sqlite3
 import streamlit as st
-from physics_data import (
-    compress_avatar,
-    extract_pdf_text,
-    load_messages,
-    save_message,
-    to_katex,
-)
+from physics_data import DB_PATH, init_db, to_katex, compress_image
 
 
-def render_chat_room(ask_groq_fn):
-    """Render Page 2: Global Physicist Chatroom with 3-step registration, filters, attachments, and @AI."""
-    st.markdown("## 🌍 Global Physicist Chatroom")
-    st.caption("Collaborate with O-Level, A-Level & University physicists worldwide. Tag `@AI` or toggle AI Verification for instant review.")
-
-    # Initialize registration state
-    if "chat_reg_step" not in st.session_state:
-        st.session_state.chat_reg_step = 1
-    if "chat_profile" not in st.session_state:
-        st.session_state.chat_profile = {
-            "name": "",
-            "origin": "",
-            "level": "University",
-            "avatar_b64": "",
-        }
-
-    # 3-Step Sequential Registration
-    if st.session_state.chat_reg_step <= 3:
-        st.info(f"**Physicist Check-In — Step {st.session_state.chat_reg_step} of 3**")
-
-        if st.session_state.chat_reg_step == 1:
-            with st.form("reg_step_1"):
-                name = st.text_input("Display Name *", placeholder="e.g., Isaac N. / Sarah K.")
-                origin = st.text_input("University / School / Country (Optional)", placeholder="e.g., Makerere University, Uganda")
-                if st.form_submit_button("Next → Step 2"):
-                    if name.strip():
-                        st.session_state.chat_profile["name"] = name.strip()
-                        st.session_state.chat_profile["origin"] = origin.strip()
-                        st.session_state.chat_reg_step = 2
-                        st.rerun()
-                    else:
-                        st.warning("Please enter your display name to continue.")
-
-        elif st.session_state.chat_reg_step == 2:
-            with st.form("reg_step_2"):
-                level = st.selectbox("Select Your Primary Study Level *", ["O-Level", "A-Level", "University"])
-                col1, col2 = st.columns(2)
-                back = col1.form_submit_button("← Back")
-                nxt = col2.form_submit_button("Next → Step 3")
-                if back:
-                    st.session_state.chat_reg_step = 1
-                    st.rerun()
-                if nxt:
-                    st.session_state.chat_profile["level"] = level
-                    st.session_state.chat_reg_step = 3
-                    st.rerun()
-
-        elif st.session_state.chat_reg_step == 3:
-            with st.form("reg_step_3"):
-                avatar_file = st.file_uploader("Upload Profile Picture (Optional — auto-compressed to 96×96)", type=["png", "jpg", "jpeg"])
-                col1, col2 = st.columns(2)
-                back = col1.form_submit_button("← Back")
-                enter = col2.form_submit_button("Enter Global Chatroom 🚀")
-                if back:
-                    st.session_state.chat_reg_step = 2
-                    st.rerun()
-                if enter:
-                    if avatar_file is not None:
-                        st.session_state.chat_profile["avatar_b64"] = compress_avatar(avatar_file)
-                    st.session_state.chat_reg_step = 4
-                    st.rerun()
-        return
-
-    # Active Chatroom Controls
-    profile = st.session_state.chat_profile
-    top_col1, top_col2, top_col3 = st.columns([2, 2, 1])
-    with top_col1:
-        level_filter = st.selectbox(
-            "Filter Room by Level",
-            ["All", "O-Level", "A-Level", "University"],
-            index=0,
-            key="chatroom_level_filter",
+def load_global_messages(limit: int = 60):
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        c = conn.cursor()
+        c.execute(
+            """
+            SELECT id, username, country, avatar_b64, message, timestamp
+            FROM global_chat
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (limit,),
         )
-    with top_col2:
-        ai_verify = st.toggle("🤖 Smart @AI Verification", value=False, key="chatroom_ai_toggle")
-    with top_col3:
-        if st.button("Edit Profile", key="edit_chat_profile"):
-            st.session_state.chat_reg_step = 1
-            st.rerun()
+        rows = c.fetchall()
+    return list(reversed(rows))
 
-    st.divider()
 
-    # Attachment Popover (PDF & KaTeX Equation)
-    if "chat_attached_pdf" not in st.session_state:
-        st.session_state.chat_attached_pdf = ""
-    if "chat_attached_eq" not in st.session_state:
-        st.session_state.chat_attached_eq = ""
+def save_global_message(username: str, country: str, avatar_b64: str, message: str):
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        c = conn.cursor()
+        c.execute(
+            """
+            INSERT INTO global_chat (username, country, avatar_b64, message)
+            VALUES (?, ?, ?, ?)
+            """,
+            (username, country, avatar_b64, message),
+        )
+        conn.commit()
 
-    with st.popover("➕ Attach PDF or KaTeX Equation"):
-        pdf_up = st.file_uploader("Attach Physics PDF", type=["pdf"], key="chatroom_pdf_uploader")
-        if pdf_up is not None:
-            st.session_state.chat_attached_pdf = extract_pdf_text(pdf_up)
-            st.success(f"Loaded PDF: {pdf_up.name}")
 
-        eq_input = st.text_input("Insert LaTeX / KaTeX Equation", placeholder="e.g., \\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}", key="chatroom_eq_input")
-        if eq_input.strip():
-            st.session_state.chat_attached_eq = f"$$\n{eq_input.strip()}\n$$"
-            st.markdown(st.session_state.chat_attached_eq)
+def render_global_chatroom(client=None):
+    st.markdown(
+        """
+        <div class="hero-box">
+            <div class="hero-title">🌍 Global Physicist Chatroom</div>
+            <p class="hero-sub">
+                Discuss O-Level, A-Level, UNEB CBC & University physics with students worldwide • Full LaTeX supported
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-        if st.button("Clear Attachments", key="chatroom_clear_attach"):
-            st.session_state.chat_attached_pdf = ""
-            st.session_state.chat_attached_eq = ""
-            st.rerun()
+    if "chat_username" not in st.session_state:
+        st.session_state.chat_username = "Physicist"
+    if "chat_country" not in st.session_state:
+        st.session_state.chat_country = ""
+    if "chat_avatar_b64" not in st.session_state:
+        st.session_state.chat_avatar_b64 = ""
 
-    # Render Message Feed
-    messages = load_messages(level_filter=level_filter, limit=80)
+    with st.expander("🪪 Your Student Profile & Avatar", expanded=False):
+        p_col1, p_col2 = st.columns(2)
+        st.session_state.chat_username = p_col1.text_input(
+            "Display Name",
+            value=st.session_state.chat_username,
+            max_chars=30,
+        )
+        st.session_state.chat_country = p_col2.text_input(
+            "University / School / Country (optional)",
+            value=st.session_state.chat_country,
+            placeholder="e.g., Makerere • Uganda",
+            max_chars=40,
+        )
+        avatar_file = st.file_uploader(
+            "Upload Profile Picture (auto-compressed to 96×96 JPEG)",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="global_avatar_upload",
+        )
+        if avatar_file is not None:
+            st.session_state.chat_avatar_b64 = compress_image(avatar_file, max_size=96)
+            st.success("Profile picture updated!")
+
+    s_col, r_col = st.columns([5, 1])
+    chat_search = s_col.text_input(
+        "🔍 Search global messages",
+        placeholder="Search topics, formulas, or students...",
+        label_visibility="collapsed",
+    )
+    if r_col.button("🔄 Refresh", use_container_width=True):
+        st.rerun()
+
+    messages = load_global_messages(limit=60)
     if not messages:
-        st.caption("No messages in this room filter yet. Start the physics discussion below!")
+        st.info("No messages yet. Start the physics discussion below!")
 
-    for msg in messages:
-        is_ai = bool(msg.get("is_ai"))
-        avatar_b64 = msg.get("avatar_b64", "")
-        avatar_arg = "⚛️" if is_ai else (f"data:image/jpeg;base64,{avatar_b64}" if avatar_b64 else "🧑‍🔬")
+    for _, uname, ucountry, uavatar, umsg, utime in messages:
+        if chat_search and (
+            chat_search.lower() not in (umsg or "").lower()
+            and chat_search.lower() not in (uname or "").lower()
+            and chat_search.lower() not in (ucountry or "").lower()
+        ):
+            continue
 
-        with st.chat_message("assistant" if is_ai else "user", avatar=avatar_arg):
-            origin_tag = f" • {msg['origin']}" if msg.get("origin") else ""
-            st.markdown(f"**{msg['sender']}** `[{msg['level']}{origin_tag}]` · *{msg['created_at']}*")
-            st.markdown(to_katex(msg["content"]))
-            if msg.get("attachment_text"):
-                with st.expander("📎 Attached PDF Extract"):
-                    st.text(msg["attachment_text"][:2500])
+        safe_name = html.escape(uname or "Physicist")
+        safe_country = html.escape(ucountry or "")
+        safe_time = html.escape(str(utime or ""))
+        badge = f" • <span style='color:#00E5FF;'>{safe_country}</span>" if safe_country else ""
 
-    # Chat Input
-    prompt = st.chat_input("Share a derivation, ask a question, or tag @AI...")
-    if prompt:
-        full_content = prompt.strip()
-        if st.session_state.chat_attached_eq:
-            full_content += f"\n\n{st.session_state.chat_attached_eq}"
+        with st.container(border=True):
+            top_c1, top_c2 = st.columns([1, 11])
+            with top_c1:
+                if uavatar:
+                    st.markdown(
+                        f'<img src="data:image/jpeg;base64,{uavatar}" '
+                        f'style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid #333;">',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown("⚛️")
+            with top_c2:
+                st.markdown(
+                    f"**{safe_name}**{badge} <span style='color:#777;font-size:0.8rem;'>({safe_time})</span>",
+                    unsafe_allow_html=True,
+                )
+                st.markdown(to_katex(umsg or ""))
 
-        pdf_context = st.session_state.chat_attached_pdf
+    ask_ai_in_room = st.checkbox("🤖 Also ask Physics Room AI to reply in chat", value=False)
+    new_msg = st.chat_input("Share a physics question, derivation, or insight with the room...")
 
-        save_message(
-            sender=profile["name"],
-            origin=profile["origin"],
-            level=profile["level"],
-            avatar_b64=profile["avatar_b64"],
-            content=full_content,
-            attachment_text=pdf_context,
-            is_ai=0,
+    if new_msg:
+        clean_name = (st.session_state.chat_username or "Physicist").strip() or "Physicist"
+        clean_country = (st.session_state.chat_country or "").strip()
+        save_global_message(
+            clean_name,
+            clean_country,
+            st.session_state.chat_avatar_b64,
+            new_msg.strip(),
         )
 
-        # Reset one-time attachments
-        st.session_state.chat_attached_pdf = ""
-        st.session_state.chat_attached_eq = ""
-
-        # Trigger AI response if @AI is mentioned or toggle is active
-        if ai_verify or "@ai" in prompt.lower():
-            ai_prompt = (
-                f"You are the Physics Room AI Moderator reviewing a student post in the {profile['level']} room.\n"
-                f"Student ({profile['name']}): {full_content}\n"
-            )
-            if pdf_context:
-                ai_prompt += f"\nAttached PDF Reference:\n{pdf_context[:4000]}\n"
-            ai_prompt += "\nVerify the physics reasoning, correct any errors, and provide clear step-by-step KaTeX equations."
-
-            with st.spinner("⚛️ Physics AI is verifying..."):
-                ai_reply = ask_groq_fn(ai_prompt, level=profile["level"])
-
-            save_message(
-                sender="Physics Room AI",
-                origin="Groq Verifier",
-                level=profile["level"],
-                avatar_b64="",
-                content=ai_reply,
-                attachment_text="",
-                is_ai=1,
-            )
+        if ask_ai_in_room and client:
+            try:
+                res = client.chat.completions.create(
+                    model="openai/gpt-oss-120b",
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are Physics Room AI participating in a global student study chatroom. "
+                                "Give a concise, helpful physics answer using $...$ and $$...$$ LaTeX."
+                            ),
+                        },
+                        {"role": "user", "content": new_msg.strip()},
+                    ],
+                    temperature=0.3,
+                    max_tokens=1024,
+                )
+                ai_reply = res.choices[0].message.content or ""
+                if ai_reply:
+                    save_global_message("⚛️ Physics Room AI", "Global Tutor", "", ai_reply)
+            except Exception as e:
+                st.error(f"AI reply error: {e}")
 
         st.rerun()
