@@ -1,6 +1,7 @@
 import os
 import re
 import streamlit as st
+import sympy as sp
 from groq import Groq
 from chat_room import render_chat_room
 from physics_data import (
