@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import streamlit as st
@@ -12,6 +13,8 @@ from physics_data import (
     encode_chat_image,
     extract_pdf_text,
     init_db,
+    plot_physics_function,
+    plot_uneb_practical,
     to_katex,
 )
 
@@ -69,6 +72,7 @@ st.markdown(
 # Initialize SQLite
 init_db()
 
+
 def get_groq_client():
     """Safely retrieve Groq API key from Streamlit secrets or environment."""
     api_key = None
@@ -81,6 +85,7 @@ def get_groq_client():
     if not api_key:
         return None
     return Groq(api_key=api_key)
+
 
 def ask_groq(prompt: str, level: str = "University", history=None, image_b64: str = None) -> str:
     """Query Groq openai/gpt-oss-120b (or qwen/qwen3.8-27b when an image is attached)."""
@@ -128,6 +133,7 @@ def ask_groq(prompt: str, level: str = "University", history=None, image_b64: st
         return to_katex(completion.choices[0].message.content)
     except Exception as e:
         return f"⚠️ **AI Connection Error**: `{e}`"
+
 
 # Session State Initialization
 if "private_chat" not in st.session_state:
