@@ -206,3 +206,82 @@ UNEB_CBC_PAPERS = {
         "3-hour lab paper requiring raw data tabulation, error/slope analysis, and physical constant determination (e.g., $g$, $e$, $k$, refractive index $n$)."
     ),
 }
+def run_groq_tutor(client, level: str, course: str, history_msgs: list, prompt_text: str, image_b64: str = None) -> str:
+    if not client:
+        return "⚠️ `GROQ_API_KEY` is missing in Streamlit Secrets."
+    system_msg = (
+        f"You are Physics Room AI, an expert physics tutor for {level} (Focus: {course}). "
+        "Give step-by-step derivations, state SI units, and format ALL math in KaTeX "
+        "using single-dollar inline math and double-dollar display equations. "
+        "For Ugandan UNEB CBC scenarios, structure answers using RACE (Reason, Application, Calculation, Evaluation)."
+    )
+    try:
+        if image_b64:
+            res = client.chat.completions.create(
+                model="qwen/qwen3.8-27b",
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": f"{system_msg}\n\n{prompt_text}"},
+                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}},
+                        ],
+                    }
+                ],
+                temperature=0.3,
+                max_tokens=2048,
+            )
+        else:
+            msgs = [{"role": "system", "content": system_msg}]
+            for m in history_msgs[-6:]:
+                msgs.append({"role": m["role"], "content": m["content"]})
+            msgs.append({"role": "user", "content": prompt_text})
+            res = client.chat.completions.create(
+                model="openai/gpt-oss-120b",
+                messages=msgs,
+                temperature=0.3,
+                max_tokens=2048,
+            )
+        return to_katex(res.choices[0].message.content or "")
+    except Exception as e:
+        return f"⚠️ AI Error: `{e}`"
+
+def build_cbc_scenario(client, level: str, topic: str) -> str:
+    if not client:
+        return "⚠️ `GROQ_API_KEY` is missing in Streamlit Secrets."
+    prompt = (
+        f"Create ONE Ugandan UNEB CBC physics scenario item for {level} on '{topic}' "
+        "set in a realistic Ugandan community context with numbers and a clear Task. "
+        "Format ALL numbers, units, and formulas in valid KaTeX with single backslashes and curly braces for units. "
+        "Do NOT include the solution yet."
+    )
+    try:
+        res = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.4,
+            max_tokens=900,
+        )
+        return to_katex(res.choices[0].message.content or "")
+    except Exception as e:
+        return f"⚠️ Scenario Error: `{e}`"
+
+def grade_cbc_response(client, level: str, scenario: str, student_answer: str) -> str:
+    if not client:
+        return "⚠️ `GROQ_API_KEY` is missing in Streamlit Secrets."
+    prompt = (
+        f"Grade this {level} UNEB CBC physics scenario response out of 10 marks using RACE "
+        "(Reason 2m, Application 2m, Calculation 4m, Evaluation 2m). "
+        "Format all equations and units in valid KaTeX.\n\n"
+        f"SCENARIO:\n{scenario}\n\nSTUDENT RESPONSE:\n{student_answer}"
+    )
+    try:
+        res = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,
+            max_tokens=1800,
+        )
+        return to_katex(res.choices[0].message.content or "")
+    except Exception as e:
+        return f"⚠️ Grading Error: `{e}`"
