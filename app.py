@@ -467,15 +467,6 @@ elif workspace == "📚 Notes, Textbooks & UNEB":
 # 6. WORKSPACE 3: GLOBAL PHYSICIST CHATROOM
 # ---------------------------------------------------------
 else:
-    try:
-        render_chat_room(
-            student_name=st.session_state.student_name,
-            student_tag=st.session_state.student_tag,
-            avatar_b64=st.session_state.avatar_b64,
-        )
-    except TypeError:
-        render_chat_room()
-else:
     for fn_name in ("render_chat_room", "show_chat_room", "chat_room_page", "main"):
         if hasattr(chat_room, fn_name):
             fn = getattr(chat_room, fn_name)
