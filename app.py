@@ -4,23 +4,21 @@ import sqlite3
 import streamlit as st
 import sympy as sp
 from pypdf import PdfReader
-
 import chat_room
-from physics_data import (
-    DB_PATH,
-    LEVEL_NOTES,
-    TEXTBOOKS,
-    SI_CONSTANTS,
-    FORMULA_BANK,
-    init_db,
-    to_katex,
-    compress_image,
-    plot_physics_function,
-    plot_uneb_practical,
-    run_groq_tutor,
-    build_cbc_scenario,
-    grade_cbc_response,
-)
+import physics_data as pd_mod
+DB_PATH = getattr(pd_mod, "DB_PATH", "physics_room-v2.db")
+LEVEL_NOTES = getattr(pd_mod, "LEVEL_NOTES", {})
+TEXTBOOKS = getattr(pd_mod, "TEXTBOOKS", [])
+SI_CONSTANTS = getattr(pd_mod, "SI_CONSTANTS", [])
+FORMULA_BANK = getattr(pd_mod, "FORMULA_BANK", [])
+init_db = getattr(pd_mod, "init_db", lambda: None)
+to_katex = getattr(pd_mod, "to_katex", lambda text: text)
+compress_image = getattr(pd_mod, "compress_image", lambda raw, size=(96, 96): "")
+plot_physics_function = getattr(pd_mod, "plot_physics_function", None)
+plot_uneb_practical = getattr(pd_mod, "plot_uneb_practical", None)
+run_groq_tutor = getattr(pd_mod, "run_groq_tutor", None)
+build_cbc_scenario = getattr(pd_mod, "build_cbc_scenario", None)
+grade_cbc_response = getattr(pd_mod, "grade_cbc_response", None)
 # ---------------------------------------------------------
 # 1. PAGE CONFIG & PURE-BLACK OLED THEME (#000000)
 # ---------------------------------------------------------
